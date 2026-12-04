@@ -1,0 +1,81 @@
+package com.v2ray.ang.tailscale
+
+import com.google.gson.JsonParser
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.util.JsonUtil
+import com.v2ray.ang.util.Utils
+
+/**
+ * Preferences and constants of the embedded Tailscale node.
+ *
+ * Kept out of AppConfig / SettingsManager so upstream v2rayNG changes merge cleanly.
+ */
+object TailscaleSettings {
+    const val PREF_ENABLED = "pref_tailscale_enabled"
+    const val PREF_HOSTNAME = "pref_tailscale_hostname"
+    const val PREF_AUTH_KEY = "pref_tailscale_auth_key"
+    const val PREF_SOCKS_PORT = "pref_tailscale_socks_port"
+    const val PREF_DNS_PORT = "pref_tailscale_dns_port"
+    const val PREF_EXIT_NODE = "pref_tailscale_exit_node"
+    const val PREF_ACCEPT_ROUTES = "pref_tailscale_accept_routes"
+    const val PREF_ROUTE_ALL = "pref_tailscale_route_all"
+    const val PREF_DOMAINS = "pref_tailscale_domains"
+    const val PREF_CONTROL_URL = "pref_tailscale_control_url"
+
+    const val SOCKS_PORT_DEFAULT = 11808
+    const val DNS_PORT_DEFAULT = 15353
+    const val OUTBOUND_TAG = "tailscale"
+
+    /** Tailnet address space (CGNAT range + Tailscale ULA). */
+    const val ROUTE_V4 = "100.64.0.0"
+    const val ROUTE_V4_PREFIX = 10
+    const val ROUTE_V6 = "fd7a:115c:a1e0::"
+    const val ROUTE_V6_PREFIX = 48
+    val TAILNET_CIDRS = listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48", "100.100.100.100/32")
+
+    private const val DEFAULT_DOMAIN = "domain:ts.net"
+
+    fun isEnabled(): Boolean = MmkvManager.decodeSettingsBool(PREF_ENABLED, false)
+
+    fun getHostname(): String = MmkvManager.decodeSettingsString(PREF_HOSTNAME).orEmpty()
+
+    fun getAuthKey(): String = MmkvManager.decodeSettingsString(PREF_AUTH_KEY).orEmpty()
+
+    fun getControlUrl(): String = MmkvManager.decodeSettingsString(PREF_CONTROL_URL).orEmpty()
+
+    fun getSocksPort(): Int =
+        Utils.parseInt(MmkvManager.decodeSettingsString(PREF_SOCKS_PORT), SOCKS_PORT_DEFAULT)
+
+    fun getDnsPort(): Int =
+        Utils.parseInt(MmkvManager.decodeSettingsString(PREF_DNS_PORT), DNS_PORT_DEFAULT)
+
+    fun getExitNode(): String = MmkvManager.decodeSettingsString(PREF_EXIT_NODE).orEmpty()
+
+    fun isAcceptRoutes(): Boolean = MmkvManager.decodeSettingsBool(PREF_ACCEPT_ROUTES, true)
+
+    /** Route all TCP/UDP through the tailnet (requires an exit node). */
+    fun isRouteAll(): Boolean = MmkvManager.decodeSettingsBool(PREF_ROUTE_ALL, false)
+
+    /**
+     * Domains resolved by the bridge's DNS listener: the MagicDNS suffix plus
+     * every peer's short and full DNS name.
+     */
+    fun getDomains(): List<String> {
+        val raw = MmkvManager.decodeSettingsString(PREF_DOMAINS).orEmpty()
+        if (raw.isBlank()) return listOf(DEFAULT_DOMAIN)
+        return try {
+            val element = JsonParser.parseString(raw)
+            if (!element.isJsonArray) return listOf(DEFAULT_DOMAIN)
+            val out = element.asJsonArray.mapNotNull { e ->
+                e.takeIf { it.isJsonPrimitive }?.asString
+            }
+            (out + DEFAULT_DOMAIN).distinct()
+        } catch (_: Exception) {
+            listOf(DEFAULT_DOMAIN)
+        }
+    }
+
+    fun saveDomains(domains: List<String>) {
+        MmkvManager.encodeSettings(PREF_DOMAINS, JsonUtil.toJson(domains.distinct()))
+    }
+}

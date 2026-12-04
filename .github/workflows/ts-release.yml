@@ -1,0 +1,176 @@
+name: Release (Tailscale)
+
+# Follows 2dust/v2rayNG releases. For a new upstream tag X it takes this
+# fork's changes (diff between the last merged upstream commit and master,
+# .github excluded), applies them on top of X, tags the result "X-ts", builds
+# signed APKs and publishes them as a GitHub release.
+#
+# Needs the signing secrets used by ts-build.yml. X must already be merged
+# into master by ts-sync-upstream.yml; otherwise this run waits for the next.
+
+on:
+  schedule:
+    - cron: '47 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Upstream tag to release (default latest upstream release)
+        required: false
+        type: string
+      force:
+        description: Rebuild even if the release already exists
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ts-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: 2dust/v2rayNG
+  UPSTREAM_URL: https://github.com/2dust/v2rayNG.git
+  TAG_SUFFIX: -ts
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.pick.outputs.skip }}
+      upstream_tag: ${{ steps.pick.outputs.upstream_tag }}
+      ts_tag: ${{ steps.pick.outputs.ts_tag }}
+      prerelease: ${{ steps.pick.outputs.prerelease }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Checkout master
+      uses: actions/checkout@v7
+      with:
+        ref: master
+        fetch-depth: 0
+        token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+    - name: Pick upstream release
+      id: pick
+      run: |
+        set -euo pipefail
+        if [ -n "${{ inputs.upstream_tag }}" ]; then
+          tag="${{ inputs.upstream_tag }}"
+        else
+          tag=$(gh api "repos/$UPSTREAM_REPO/releases?per_page=10" --jq '[.[] | select(.draft | not)][0].tag_name')
+        fi
+        [ -n "$tag" ] || { echo "::error::no upstream release found"; exit 1; }
+        prerelease=$(gh api "repos/$UPSTREAM_REPO/releases/tags/$tag" --jq '.prerelease')
+        ts_tag="${tag}${TAG_SUFFIX}"
+        {
+          echo "upstream_tag=$tag"
+          echo "ts_tag=$ts_tag"
+          echo "prerelease=$prerelease"
+        } >> "$GITHUB_OUTPUT"
+
+        if gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
+          echo "Release $ts_tag already exists." >> "$GITHUB_STEP_SUMMARY"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        git remote add upstream "$UPSTREAM_URL"
+        git fetch --no-tags upstream master "refs/tags/$tag:refs/tags/$tag"
+        if ! git merge-base --is-ancestor "$tag" HEAD; then
+          echo "Upstream $tag is not merged into master yet; waiting for ts-sync-upstream." >> "$GITHUB_STEP_SUMMARY"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "skip=false" >> "$GITHUB_OUTPUT"
+
+    - name: Create release commit and tag
+      if: steps.pick.outputs.skip == 'false'
+      run: |
+        set -euo pipefail
+        tag="${{ steps.pick.outputs.upstream_tag }}"
+        ts_tag="${{ steps.pick.outputs.ts_tag }}"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+        base=$(git merge-base HEAD upstream/master)
+        master_sha=$(git rev-parse HEAD)
+        git diff --binary "$base" HEAD -- . ':(exclude).github' > "$RUNNER_TEMP/ts.patch"
+        git checkout --detach "$tag"
+        if ! git apply --3way --index "$RUNNER_TEMP/ts.patch"; then
+          echo "### Patch does not apply on $tag" >> "$GITHUB_STEP_SUMMARY"
+          git diff --name-only --diff-filter=U | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        git commit -m "v2rayNG $tag + Tailscale" -m "Tailscale changes from master ${master_sha} applied on upstream $tag."
+        if [ "${{ inputs.force }}" = "true" ]; then
+          git push origin --delete "refs/tags/$ts_tag" || true
+        fi
+        git tag -a "$ts_tag" -m "v2rayNG $tag + Tailscale"
+        git push origin "refs/tags/$ts_tag"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false'
+    uses: ./.github/workflows/ts-build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ts_tag }}
+      release: true
+    secrets: inherit
+
+  release:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Download APKs
+      uses: actions/download-artifact@v8
+      with:
+        name: apks
+        path: apks
+
+    - name: Publish release
+      run: |
+        set -euo pipefail
+        tag="${{ needs.prepare.outputs.upstream_tag }}"
+        ts_tag="${{ needs.prepare.outputs.ts_tag }}"
+        mkdir -p out
+        find apks -name '*.apk' | while read -r apk; do
+          name=$(basename "$apk")
+          cp "$apk" "out/${name/v2rayNG_/v2rayNG-ts_}"
+        done
+        (cd out && sha256sum *.apk > SHA256SUMS.txt)
+
+        info=$(cat apks/BUILD_INFO.txt 2>/dev/null || true)
+        xray=$(echo "$info" | sed -n 's/^ *xray=//p')
+        tailscale=$(echo "$info" | sed -n 's/^ *tailscale=//p')
+        upstream_notes=$(gh api "repos/$UPSTREAM_REPO/releases/tags/$tag" --jq '.body // ""')
+        {
+          echo "v2rayNG $tag with embedded Tailscale (tsnet)."
+          echo
+          echo "- Upstream release: https://github.com/$UPSTREAM_REPO/releases/tag/$tag"
+          echo "- Xray (AndroidLibXrayLite): ${xray:-unknown}"
+          echo "- Tailscale: ${tailscale:-unknown}"
+          echo
+          echo "Signed with this fork's own key: uninstall the official v2rayNG before the first install."
+          echo
+          echo "---"
+          echo
+          echo "## Upstream notes"
+          echo
+          echo "$upstream_notes"
+        } > notes.md
+
+        prerelease_flag=""
+        [ "${{ needs.prepare.outputs.prerelease }}" = "true" ] && prerelease_flag="--prerelease"
+        if gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release upload "$ts_tag" out/* --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit "$ts_tag" --notes-file notes.md -R "$GITHUB_REPOSITORY"
+        else
+          gh release create "$ts_tag" out/* -R "$GITHUB_REPOSITORY" \
+            --title "v2rayNG $tag + Tailscale" --notes-file notes.md --verify-tag $prerelease_flag
+        fi

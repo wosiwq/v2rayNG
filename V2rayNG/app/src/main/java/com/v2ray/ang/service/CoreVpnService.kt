@@ -22,6 +22,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.root.RootLanSharing
+import com.v2ray.ang.tailscale.TailscaleConfigInjector
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.lang.ref.SoftReference
@@ -210,6 +211,7 @@ class CoreVpnService : VpnService(), ServiceControl {
                 val addr = it.split('/')
                 builder.addRoute(addr[0], addr[1].toInt())
             }
+            TailscaleConfigInjector.addBypassLanRoutes(builder, ipv6 = false)
         } else {
             builder.addRoute("0.0.0.0", 0)
         }
@@ -220,6 +222,7 @@ class CoreVpnService : VpnService(), ServiceControl {
             if (bypassLan) {
                 builder.addRoute("2000::", 3) // Currently only 1/8 of total IPv6 is in use
                 builder.addRoute("fc00::", 18) // Xray-core default FakeIPv6 Pool
+                TailscaleConfigInjector.addBypassLanRoutes(builder, ipv6 = true)
             } else {
                 builder.addRoute("::", 0)
             }
