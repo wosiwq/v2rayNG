@@ -16,8 +16,11 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/socks5"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
+	"tailscale.com/types/key"
 )
 
 func TestSocks5Auth(t *testing.T) {
@@ -246,6 +249,32 @@ func TestExitNodeDialPolicy(t *testing.T) {
 			t.Fatalf("magicdns host: got needResolve=%v err=%v, want true, nil", needResolve, err)
 		}
 	})
+}
+
+func TestExitNodeStateUsesPeerOnline(t *testing.T) {
+	exitKey := key.NewNode().Public()
+	st := &ipnstate.Status{
+		BackendState: "Running",
+		// The netmap still reports the exit node online after its peer went offline.
+		ExitNodeStatus: &ipnstate.ExitNodeStatus{ID: "n-exit", Online: true},
+		Peer: map[key.NodePublic]*ipnstate.PeerStatus{
+			exitKey: {ID: tailcfg.StableNodeID("n-exit"), Online: false},
+		},
+	}
+	if id, online := exitNodeState(st); id != "n-exit" || online {
+		t.Fatalf("offline peer: got (%q, %v), want (n-exit, false)", id, online)
+	}
+	st.Peer[exitKey].Online = true
+	if _, online := exitNodeState(st); !online {
+		t.Fatal("online peer: got offline")
+	}
+	st.BackendState = "Starting"
+	if _, online := exitNodeState(st); online {
+		t.Fatal("not running: got online")
+	}
+	if id, online := exitNodeState(&ipnstate.Status{BackendState: "Running"}); id != "" || online {
+		t.Fatalf("no exit node: got (%q, %v)", id, online)
+	}
 }
 
 func TestDNSMessageConstruction(t *testing.T) {

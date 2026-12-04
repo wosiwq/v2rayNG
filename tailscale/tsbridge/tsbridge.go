@@ -1035,6 +1035,25 @@ func (b *Bridge) consumeIPNBus(ctx context.Context, lc *local.Client, watcher *l
 	}
 }
 
+// exitNodeState returns the selected exit node and whether it is usable now.
+// ExitNodeStatus.Online is read from the netmap, which peer online patches do
+// not update, so a node that went offline still reads online there; the peer's
+// own status is current.
+func exitNodeState(st *ipnstate.Status) (id string, online bool) {
+	if st == nil || st.ExitNodeStatus == nil {
+		return "", false
+	}
+	id = string(st.ExitNodeStatus.ID)
+	online = st.ExitNodeStatus.Online
+	for _, ps := range st.Peer {
+		if ps != nil && string(ps.ID) == id {
+			online = ps.Online
+			break
+		}
+	}
+	return id, st.BackendState == "Running" && online
+}
+
 func (b *Bridge) recordPeerVersions(nodes []*tailcfg.Node) {
 	b.peerVerMu.Lock()
 	defer b.peerVerMu.Unlock()
@@ -1195,12 +1214,7 @@ func (b *Bridge) buildState(st *ipnstate.Status, browseURL, errMsg string, login
 	}
 	sort.Strings(subnets)
 
-	exitNodeID := ""
-	exitNodeOnline := false
-	if st.ExitNodeStatus != nil {
-		exitNodeID = string(st.ExitNodeStatus.ID)
-		exitNodeOnline = st.BackendState == "Running" && st.ExitNodeStatus.Online
-	}
+	exitNodeID, exitNodeOnline := exitNodeState(st)
 
 	b.updatePolicyFromStatus(st.BackendState == "Running", exitNodeID, exitNodeOnline, acceptedPrefixes, suffix, tailnetHosts)
 
