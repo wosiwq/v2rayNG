@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,8 @@ internal class TailscaleRuntime(
     private var appliedSettings: AppliedTailscaleSettings? = null
     private var networkObserver: TailscaleNetworkObserver? = null
     private var coreReloadJob: Job? = null
+    @Volatile
+    private var pendingTunRoutesChanged = false
     private var socksCredentials: Pair<String, String>? = null
 
     fun isRunning(): Boolean = bridge != null
@@ -273,6 +277,7 @@ internal class TailscaleRuntime(
             val old = appliedSettings ?: return@withLock
             val new = readSettings()
             val diff = TailscaleStatusParser.diffSettings(old, new)
+            val routesBefore = TailscaleSettings.getRoutes()
 
             if (diff.restartBridge) {
                 LogUtil.i(AppConfig.TAG, "tailscale runtime apply-settings restarting bridge")
@@ -309,7 +314,10 @@ internal class TailscaleRuntime(
                 appliedSettings = new
                 refreshStateFromBridge(b)
                 if (diff.reloadCore) {
-                    scheduleCoreReload("apply-settings")
+                    scheduleCoreReload(
+                        "apply-settings",
+                        tunRoutesChanged = routesBefore != TailscaleSettings.getRoutes(),
+                    )
                 }
             } catch (t: Throwable) {
                 emitCommandError(t, duringLogin = false, op = "apply-settings")
@@ -379,6 +387,7 @@ internal class TailscaleRuntime(
         }
 
         var routingChanged = false
+        var routesChanged = false
         val autoDomains = TailscaleStatusParser.extractAutoDomains(snapshot)
         val prevAutoDomains = TailscaleSettings.parseStringList(
             MmkvManager.decodeSettingsString(TailscaleSettings.PREF_DOMAINS)
@@ -395,25 +404,37 @@ internal class TailscaleRuntime(
         if (acceptedRoutes != TailscaleSettings.getRoutes()) {
             TailscaleSettings.saveRoutes(acceptedRoutes)
             routingChanged = true
+            routesChanged = true
         }
 
         publishState(uiState)
 
         if (routingChanged) {
-            scheduleCoreReload("netmap-routing")
+            scheduleCoreReload("netmap-routing", tunRoutesChanged = routesChanged)
         }
     }
 
-    private fun scheduleCoreReload(reason: String) {
+    private fun scheduleCoreReload(reason: String, tunRoutesChanged: Boolean = false) {
         if (stopping.get()) return
+        pendingTunRoutesChanged = pendingTunRoutesChanged || tunRoutesChanged
         coreReloadJob?.cancel()
         coreReloadJob = scope.launch(Dispatchers.IO) {
             delay(CORE_RELOAD_DEBOUNCE_MS)
             if (stopping.get()) return@launch
+            val routesChanged = pendingTunRoutesChanged
+            pendingTunRoutesChanged = false
             try {
-                val reloaded = CoreServiceManager.reloadCoreIfRunning(reason)
-                if (reloaded) {
-                    LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
+                when (coreReloadAction(routesChanged, SettingsManager.isVpnMode())) {
+                    CoreReloadAction.RESTART_SERVICE -> {
+                        LauncherManager.restartService(appContext)
+                        LogUtil.i(AppConfig.TAG, "tailscale runtime core-restart reason=$reason")
+                    }
+                    CoreReloadAction.RELOAD_IN_PLACE -> {
+                        val reloaded = CoreServiceManager.reloadCoreIfRunning(reason)
+                        if (reloaded) {
+                            LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 LogUtil.w(AppConfig.TAG, "tailscale runtime core-reload reason=$reason failed", e)
@@ -455,3 +476,10 @@ internal class TailscaleRuntime(
     private fun stateDir(): String =
         File(appContext.filesDir, "tailscale").apply { mkdirs() }.absolutePath
 }
+
+internal enum class CoreReloadAction { RELOAD_IN_PLACE, RESTART_SERVICE }
+
+// The VPN interface only picks up subnet routes when it is established, so a changed route set
+// in VPN mode needs the full service restart; everything else reloads Xray in place.
+internal fun coreReloadAction(tunRoutesChanged: Boolean, vpnMode: Boolean): CoreReloadAction =
+    if (tunRoutesChanged && vpnMode) CoreReloadAction.RESTART_SERVICE else CoreReloadAction.RELOAD_IN_PLACE
