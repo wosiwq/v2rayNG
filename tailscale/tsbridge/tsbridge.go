@@ -885,7 +885,7 @@ func (b *Bridge) Ping(host string) (string, error) {
 	if a, err := netip.ParseAddr(strings.TrimSpace(host)); err == nil {
 		ip = a
 	} else {
-		ips, err := srv.LookupIP(ctx, "ip4", host)
+		ips, err := b.lookupIP(ctx, srv, lc, "ip4", host)
 		if err != nil || len(ips) == 0 {
 			return "", fmt.Errorf("resolve %s: %w", host, err)
 		}
@@ -1409,9 +1409,9 @@ func (b *Bridge) stopDNSLocked() {
 
 func (b *Bridge) dialSocks(ctx context.Context, network, addr string) (net.Conn, error) {
 	b.mu.Lock()
-	srv, ctxBase := b.srv, b.ctx
+	srv, lc, ctxBase := b.srv, b.lc, b.ctx
 	b.mu.Unlock()
-	if srv == nil || ctxBase == nil {
+	if srv == nil || lc == nil || ctxBase == nil {
 		return nil, errNotStarted
 	}
 
@@ -1433,7 +1433,7 @@ func (b *Bridge) dialSocks(ctx context.Context, network, addr string) (net.Conn,
 
 	target := addr
 	if needResolve {
-		ips, resolveErr := srv.LookupIP(dialCtx, "ip", host)
+		ips, resolveErr := b.lookupIP(dialCtx, srv, lc, "ip", host)
 		if resolveErr != nil || len(ips) == 0 {
 			return nil, errExitNodeUnavailable
 		}
