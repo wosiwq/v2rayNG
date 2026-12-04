@@ -19,6 +19,7 @@ class TailscaleConfigInjectorTest {
         vpnMode: Boolean = false,
         hevTun: Boolean = false,
         subnetRoutes: List<String> = emptyList(),
+        socksCredentials: Pair<String, String>? = null,
     ) = TailscaleConfigInjector.Options(
         socksPort = socksPort,
         dnsPort = dnsPort,
@@ -27,6 +28,7 @@ class TailscaleConfigInjectorTest {
         vpnMode = vpnMode,
         hevTun = hevTun,
         subnetRoutes = subnetRoutes,
+        socksCredentials = socksCredentials,
     )
 
     private fun config(
@@ -52,6 +54,13 @@ class TailscaleConfigInjectorTest {
 
     private fun userRule(tag: String) = RulesBean(domain = listOf("geosite:$tag"), outboundTag = "direct")
 
+    private fun blockRule() = RulesBean(domain = listOf("domain:blocked.example"), outboundTag = "block")
+
+    private fun privateDirectRule() = RulesBean(
+        ip = listOf("geoip:private"),
+        outboundTag = "direct",
+    )
+
     private fun V2rayConfig.tailscaleOutbounds() = outbounds.filter { it.tag == "tailscale" }
     private fun V2rayConfig.tailscaleRules() = routing.rules.filter { it.outboundTag == "tailscale" }
 
@@ -64,8 +73,20 @@ class TailscaleConfigInjectorTest {
         assertEquals("socks", ob.protocol)
         assertEquals("127.0.0.1", ob.settings?.address)
         assertEquals(12345, ob.settings?.port)
+        assertNull(ob.settings?.user)
+        assertNull(ob.settings?.pass)
         assertNull(ob.streamSettings)
         assertNull(ob.mux)
+    }
+
+    @Test
+    fun addsSocksCredentialsWhenProvided() {
+        val cfg = config()
+        TailscaleConfigInjector.inject(cfg, options(socksCredentials = "ts-user" to "ts-pass"))
+
+        val settings = cfg.tailscaleOutbounds().single().settings
+        assertEquals("ts-user", settings?.user)
+        assertEquals("ts-pass", settings?.pass)
     }
 
     @Test
@@ -126,15 +147,17 @@ class TailscaleConfigInjectorTest {
         TailscaleConfigInjector.inject(cfg, options(vpnMode = true))
 
         val rules = cfg.routing.rules
-        assertEquals(6, rules.size)
-        assertEquals("dns-out", rules[0].outboundTag)
+        assertEquals(7, rules.size)
+        assertEquals("direct", rules[0].outboundTag)
+        assertEquals(listOf("tailscale-dns"), rules[0].inboundTag)
         assertEquals("dns-out", rules[1].outboundTag)
-        assertEquals(domains, rules[2].domain)
-        assertEquals("tailscale", rules[2].outboundTag)
-        assertEquals(TailscaleSettings.TAILNET_CIDRS, rules[3].ip)
+        assertEquals("dns-out", rules[2].outboundTag)
+        assertEquals(domains, rules[3].domain)
         assertEquals("tailscale", rules[3].outboundTag)
-        assertEquals(first, rules[4])
-        assertEquals(second, rules[5])
+        assertEquals(TailscaleSettings.TAILNET_CIDRS, rules[4].ip)
+        assertEquals("tailscale", rules[4].outboundTag)
+        assertEquals(first, rules[5])
+        assertEquals(second, rules[6])
     }
 
     @Test
@@ -144,10 +167,12 @@ class TailscaleConfigInjectorTest {
         TailscaleConfigInjector.inject(cfg, options(vpnMode = false))
 
         val rules = cfg.routing.rules
-        assertEquals(3, rules.size)
-        assertEquals("tailscale", rules[0].outboundTag)
+        assertEquals(4, rules.size)
+        assertEquals("direct", rules[0].outboundTag)
+        assertEquals(listOf("tailscale-dns"), rules[0].inboundTag)
         assertEquals("tailscale", rules[1].outboundTag)
-        assertEquals(user, rules[2])
+        assertEquals("tailscale", rules[2].outboundTag)
+        assertEquals(user, rules[3])
     }
 
     @Test
@@ -155,12 +180,13 @@ class TailscaleConfigInjectorTest {
         val cfg = config(rules = listOf(userRule("x")))
         TailscaleConfigInjector.inject(cfg, options(vpnMode = true, hevTun = true))
 
-        val hijack = cfg.routing.rules[0]
-        assertEquals("dns-out", hijack.outboundTag)
-        assertEquals("53", hijack.port)
-        assertEquals(listOf("socks"), hijack.inboundTag)
-        assertEquals("tailscale", cfg.routing.rules[1].outboundTag)
+        assertEquals("direct", cfg.routing.rules[0].outboundTag)
+        assertEquals(listOf("tailscale-dns"), cfg.routing.rules[0].inboundTag)
+        assertEquals("dns-out", cfg.routing.rules[1].outboundTag)
+        assertEquals("53", cfg.routing.rules[1].port)
+        assertEquals(listOf("socks"), cfg.routing.rules[1].inboundTag)
         assertEquals("tailscale", cfg.routing.rules[2].outboundTag)
+        assertEquals("tailscale", cfg.routing.rules[3].outboundTag)
     }
 
     @Test
@@ -168,7 +194,9 @@ class TailscaleConfigInjectorTest {
         val cfg = config(rules = listOf(userRule("x")))
         TailscaleConfigInjector.inject(cfg, options(vpnMode = true, hevTun = false))
 
-        val hijack = cfg.routing.rules[0]
+        val hijack = cfg.routing.rules[1]
+        assertEquals("direct", cfg.routing.rules[0].outboundTag)
+        assertEquals(listOf("tailscale-dns"), cfg.routing.rules[0].inboundTag)
         assertEquals("dns-out", hijack.outboundTag)
         assertEquals("53", hijack.port)
         assertEquals(listOf("tun"), hijack.inboundTag)
@@ -202,7 +230,8 @@ class TailscaleConfigInjectorTest {
         TailscaleConfigInjector.inject(cfg, options(vpnMode = true, hevTun = false))
 
         assertEquals(1, cfg.routing.rules.count { it.outboundTag == "dns-out" })
-        assertEquals(listOf("socks"), cfg.routing.rules[0].inboundTag)
+        assertEquals(listOf("tailscale-dns"), cfg.routing.rules[0].inboundTag)
+        assertEquals(listOf("socks"), cfg.routing.rules[1].inboundTag)
         // Existing rule means no dns-out outbound is added by the injector.
         assertTrue(cfg.outbounds.none { it.tag == "dns-out" })
     }
@@ -223,15 +252,63 @@ class TailscaleConfigInjectorTest {
         TailscaleConfigInjector.inject(cfg, options(routeAll = true, vpnMode = true))
 
         val rules = cfg.routing.rules
-        assertEquals(5, rules.size)
-        assertEquals("dns-out", rules[0].outboundTag)
-        assertEquals(domains, rules[1].domain)
-        assertEquals(TailscaleSettings.TAILNET_CIDRS, rules[2].ip)
-        assertEquals("tcp,udp", rules[3].network)
-        assertEquals("tailscale", rules[3].outboundTag)
-        assertNull(rules[3].ip)
-        assertNull(rules[3].domain)
-        assertEquals(user, rules[4])
+        assertEquals(6, rules.size)
+        assertEquals("direct", rules[0].outboundTag)
+        assertEquals(domains, rules[2].domain)
+        assertEquals(TailscaleSettings.TAILNET_CIDRS, rules[3].ip)
+        assertEquals("tcp,udp", rules[4].network)
+        assertEquals("tailscale", rules[4].outboundTag)
+        assertNull(rules[4].ip)
+        assertNull(rules[4].domain)
+        assertEquals(user, rules[5])
+    }
+
+    @Test
+    fun routeAllKeepsBlockAndPrivateRulesBeforeCatchAll() {
+        val first = userRule("first")
+        val block = blockRule()
+        val privateDirect = privateDirectRule()
+        val cfg = config(rules = listOf(first, block, privateDirect))
+
+        TailscaleConfigInjector.inject(cfg, options(routeAll = true))
+
+        val rules = cfg.routing.rules
+        assertEquals(listOf("tailscale-dns"), rules[0].inboundTag)
+        assertEquals(block, rules[3])
+        assertEquals(privateDirect, rules[4])
+        assertEquals("tcp,udp", rules[5].network)
+        assertEquals(first, rules[6])
+    }
+
+    @Test
+    fun routeAllKeepsBundledPrivateIpAndDomainRulesBeforeCatchAll() {
+        val first = userRule("first")
+        val privateIp = RulesBean(ip = listOf("ext:geoip-only-cn-private.dat:private"), outboundTag = "direct")
+        val privateDomain = RulesBean(domain = listOf("geosite:private"), outboundTag = "direct")
+        val cfg = config(rules = listOf(first, privateDomain, privateIp))
+
+        TailscaleConfigInjector.inject(cfg, options(routeAll = true))
+
+        val rules = cfg.routing.rules
+        assertEquals(privateDomain, rules[3])
+        assertEquals(privateIp, rules[4])
+        assertEquals("tcp,udp", rules[5].network)
+        assertEquals(first, rules[6])
+    }
+
+    @Test
+    fun tailscaleDnsRulePrecedesDnsModuleProxyRule() {
+        val dnsModuleRule = RulesBean(
+            inboundTag = arrayListOf("dns-module"),
+            outboundTag = "proxy",
+        )
+        val cfg = config(rules = listOf(dnsModuleRule))
+
+        TailscaleConfigInjector.inject(cfg, options())
+
+        assertEquals(listOf("tailscale-dns"), cfg.routing.rules[0].inboundTag)
+        assertEquals("direct", cfg.routing.rules[0].outboundTag)
+        assertEquals(dnsModuleRule, cfg.routing.rules[3])
     }
 
     @Test
@@ -266,6 +343,7 @@ class TailscaleConfigInjectorTest {
         assertEquals(15353, ts.port)
         assertEquals(domains, ts.domains)
         assertEquals(true, ts.skipFallback)
+        assertEquals("tailscale-dns", ts.tag)
         assertEquals("1.1.1.1", servers[1])
         assertEquals(existing, servers[2])
     }
