@@ -8,7 +8,9 @@ import com.v2ray.ang.ui.mobile.tailscale.LogLevel
 import com.v2ray.ang.ui.mobile.tailscale.OsKind
 import com.v2ray.ang.ui.mobile.tailscale.PeerConnection
 import com.v2ray.ang.ui.mobile.tailscale.ScreenPhase
+import com.v2ray.ang.ui.mobile.tailscale.DaemonStateAction
 import com.v2ray.ang.ui.mobile.tailscale.customControlLabel
+import com.v2ray.ang.ui.mobile.tailscale.daemonStateAction
 import com.v2ray.ang.ui.mobile.tailscale.exitNodeCandidates
 import com.v2ray.ang.ui.mobile.tailscale.filterLogs
 import com.v2ray.ang.ui.mobile.tailscale.isDaemonAlive
@@ -25,7 +27,6 @@ import com.v2ray.ang.ui.mobile.tailscale.parsePorts
 import com.v2ray.ang.ui.mobile.tailscale.peerConnection
 import com.v2ray.ang.ui.mobile.tailscale.peerDisplayName
 import com.v2ray.ang.ui.mobile.tailscale.screenPhase
-import com.v2ray.ang.ui.mobile.tailscale.shouldRestartDaemon
 import com.v2ray.ang.ui.mobile.tailscale.sortPeers
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -183,11 +184,12 @@ class TailscaleUiLogicTest {
     }
 
     @Test
-    fun offWhileEnabledRestartsDaemon() {
-        assertTrue(shouldRestartDaemon(enabled = true, phase = Phase.OFF))
-        assertFalse(shouldRestartDaemon(enabled = false, phase = Phase.OFF))
-        assertFalse(shouldRestartDaemon(enabled = true, phase = Phase.ERROR))
-        assertFalse(shouldRestartDaemon(enabled = true, phase = Phase.RUNNING))
+    fun offAfterFailedStartKeepsErrorOtherwiseRestarts() {
+        assertEquals(DaemonStateAction.KEEP_ERROR, daemonStateAction(Phase.ERROR, Phase.OFF))
+        assertEquals(DaemonStateAction.RESTART, daemonStateAction(Phase.RUNNING, Phase.OFF))
+        assertEquals(DaemonStateAction.RESTART, daemonStateAction(null, Phase.OFF))
+        assertEquals(DaemonStateAction.APPLY, daemonStateAction(Phase.ERROR, Phase.ERROR))
+        assertEquals(DaemonStateAction.APPLY, daemonStateAction(Phase.ERROR, Phase.STARTING))
     }
 
     @Test

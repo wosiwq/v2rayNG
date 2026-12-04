@@ -178,6 +178,8 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
         if (!_state.value.enabled) return
         stateCount++
         startWaitJob?.cancel()
+        val action = daemonStateAction(_state.value.daemon?.phase, daemon.phase)
+        if (action == DaemonStateAction.KEEP_ERROR) return
         val openUrl = _state.value.loginPending && !daemon.authUrl.isNullOrBlank()
         _state.update {
             it.copy(
@@ -186,8 +188,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         if (openUrl) eventChannel.trySend(TailscaleEvent.OpenUrl(daemon.authUrl.orEmpty()))
-        // OFF while the switch is on means the service exited (e.g. after a failed start); bring it back.
-        if (shouldRestartDaemon(enabled = true, phase = daemon.phase)) {
+        if (action == DaemonStateAction.RESTART) {
             send(Command.Start)
             awaitDaemon()
         }
@@ -309,9 +310,17 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
                 readSettings()
             }
             _state.update { it.copy(settings = settings) }
-            // A stopped daemon reads these on its next start; the Xray side picks them up on the next core restart.
             val phase = _state.value.daemon?.phase
-            val sent = sendToDaemon(Command.ApplySettings)
+            val sent = if (isDaemonUp(phase)) {
+                sendToDaemon(Command.ApplySettings)
+            } else {
+                // Not up (e.g. ERROR after a failed start): a fresh start picks up the new settings.
+                if (_state.value.enabled) {
+                    send(Command.Start)
+                    awaitDaemon()
+                }
+                false
+            }
             if (needsCoreRestartHint(sent, phase)) SettingsChangeManager.makeRestartService()
         }
     }

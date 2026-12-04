@@ -23,11 +23,22 @@ fun screenPhase(enabled: Boolean, state: TailscaleUiState?): ScreenPhase {
 /** The daemon only answers while TailscaleService runs; commands other than START are sent only then. */
 fun isDaemonAlive(state: TailscaleUiState?): Boolean = state != null && state.phase != Phase.OFF
 
-fun shouldRestartDaemon(enabled: Boolean, phase: Phase): Boolean = enabled && phase == Phase.OFF
+enum class DaemonStateAction { APPLY, RESTART, KEEP_ERROR }
+
+// Only called while the switch is on. A failed start broadcasts ERROR and then OFF as the service
+// exits: keep showing the error instead of restarting into the same failure. Any other OFF means
+// the service went away, so start it again.
+fun daemonStateAction(previous: Phase?, incoming: Phase): DaemonStateAction = when {
+    incoming != Phase.OFF -> DaemonStateAction.APPLY
+    previous == Phase.ERROR -> DaemonStateAction.KEEP_ERROR
+    else -> DaemonStateAction.RESTART
+}
+
+fun isDaemonUp(phase: Phase?): Boolean =
+    phase == Phase.RUNNING || phase == Phase.NEEDS_LOGIN || phase == Phase.NEEDS_MACHINE_AUTH
 
 // The daemon reloads Xray itself only once it is up; otherwise the core restart flag carries the change.
-fun needsCoreRestartHint(sentToDaemon: Boolean, phase: Phase?): Boolean =
-    !sentToDaemon || phase !in setOf(Phase.RUNNING, Phase.NEEDS_LOGIN, Phase.NEEDS_MACHINE_AUTH)
+fun needsCoreRestartHint(sentToDaemon: Boolean, phase: Phase?): Boolean = !sentToDaemon || !isDaemonUp(phase)
 
 fun isSignedIn(phase: ScreenPhase): Boolean =
     phase == ScreenPhase.RUNNING || phase == ScreenPhase.NEEDS_MACHINE_AUTH
