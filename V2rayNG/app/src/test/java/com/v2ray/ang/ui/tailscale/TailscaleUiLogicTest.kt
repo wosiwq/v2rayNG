@@ -14,6 +14,7 @@ import com.v2ray.ang.ui.mobile.tailscale.filterLogs
 import com.v2ray.ang.ui.mobile.tailscale.isDaemonAlive
 import com.v2ray.ang.ui.mobile.tailscale.isOfficialControl
 import com.v2ray.ang.ui.mobile.tailscale.lastSeen
+import com.v2ray.ang.ui.mobile.tailscale.needsCoreRestartHint
 import com.v2ray.ang.ui.mobile.tailscale.normalizeControlUrl
 import com.v2ray.ang.ui.mobile.tailscale.onlineCount
 import com.v2ray.ang.ui.mobile.tailscale.osKind
@@ -24,6 +25,7 @@ import com.v2ray.ang.ui.mobile.tailscale.parsePorts
 import com.v2ray.ang.ui.mobile.tailscale.peerConnection
 import com.v2ray.ang.ui.mobile.tailscale.peerDisplayName
 import com.v2ray.ang.ui.mobile.tailscale.screenPhase
+import com.v2ray.ang.ui.mobile.tailscale.shouldRestartDaemon
 import com.v2ray.ang.ui.mobile.tailscale.sortPeers
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -178,5 +180,21 @@ class TailscaleUiLogicTest {
         assertEquals(3, lines.size)
         assertEquals(listOf("b", "c"), filterLogs(lines, warningsOnly = true).map { it.message })
         assertEquals(3, filterLogs(lines, warningsOnly = false).size)
+    }
+
+    @Test
+    fun offWhileEnabledRestartsDaemon() {
+        assertTrue(shouldRestartDaemon(enabled = true, phase = Phase.OFF))
+        assertFalse(shouldRestartDaemon(enabled = false, phase = Phase.OFF))
+        assertFalse(shouldRestartDaemon(enabled = true, phase = Phase.ERROR))
+        assertFalse(shouldRestartDaemon(enabled = true, phase = Phase.RUNNING))
+    }
+
+    @Test
+    fun coreRestartHintUnlessDaemonIsUp() {
+        assertFalse(needsCoreRestartHint(sentToDaemon = true, phase = Phase.RUNNING))
+        assertFalse(needsCoreRestartHint(sentToDaemon = true, phase = Phase.NEEDS_LOGIN))
+        assertTrue(needsCoreRestartHint(sentToDaemon = true, phase = Phase.ERROR))
+        assertTrue(needsCoreRestartHint(sentToDaemon = false, phase = null))
     }
 }

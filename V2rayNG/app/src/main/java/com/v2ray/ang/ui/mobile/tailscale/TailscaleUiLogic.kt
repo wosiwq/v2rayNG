@@ -23,6 +23,12 @@ fun screenPhase(enabled: Boolean, state: TailscaleUiState?): ScreenPhase {
 /** The daemon only answers while TailscaleService runs; commands other than START are sent only then. */
 fun isDaemonAlive(state: TailscaleUiState?): Boolean = state != null && state.phase != Phase.OFF
 
+fun shouldRestartDaemon(enabled: Boolean, phase: Phase): Boolean = enabled && phase == Phase.OFF
+
+// The daemon reloads Xray itself only once it is up; otherwise the core restart flag carries the change.
+fun needsCoreRestartHint(sentToDaemon: Boolean, phase: Phase?): Boolean =
+    !sentToDaemon || phase !in setOf(Phase.RUNNING, Phase.NEEDS_LOGIN, Phase.NEEDS_MACHINE_AUTH)
+
 fun isSignedIn(phase: ScreenPhase): Boolean =
     phase == ScreenPhase.RUNNING || phase == ScreenPhase.NEEDS_MACHINE_AUTH
 

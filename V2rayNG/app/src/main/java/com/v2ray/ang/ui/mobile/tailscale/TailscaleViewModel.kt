@@ -186,6 +186,11 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         if (openUrl) eventChannel.trySend(TailscaleEvent.OpenUrl(daemon.authUrl.orEmpty()))
+        // OFF while the switch is on means the service exited (e.g. after a failed start); bring it back.
+        if (shouldRestartDaemon(enabled = true, phase = daemon.phase)) {
+            send(Command.Start)
+            awaitDaemon()
+        }
     }
 
     private fun onPingResult(requestId: String, ok: Boolean, text: String) {
@@ -305,7 +310,9 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
             }
             _state.update { it.copy(settings = settings) }
             // A stopped daemon reads these on its next start; the Xray side picks them up on the next core restart.
-            if (!sendToDaemon(Command.ApplySettings)) SettingsChangeManager.makeRestartService()
+            val phase = _state.value.daemon?.phase
+            val sent = sendToDaemon(Command.ApplySettings)
+            if (needsCoreRestartHint(sent, phase)) SettingsChangeManager.makeRestartService()
         }
     }
 
