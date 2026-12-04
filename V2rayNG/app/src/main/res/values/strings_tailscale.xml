@@ -7,66 +7,146 @@
     <string name="tailscale_service_needs_login">Not signed in — tap to sign in</string>
     <string name="tailscale_service_stopped">Tailscale stopped</string>
     <string name="tailscale_service_error">Tailscale error: %1$s</string>
+    <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_unknown_error">Unknown error</string>
+    <string name="tailscale_join_dot" translatable="false">%1$s · %2$s</string>
+    <string name="tailscale_client_version" translatable="false">Tailscale %1$s</string>
+    <string name="tailscale_os_short_linux" translatable="false">Linux</string>
+    <string name="tailscale_os_short_mac" translatable="false">Mac</string>
+    <string name="tailscale_os_short_windows" translatable="false">Win</string>
+    <string name="tailscale_os_short_ios" translatable="false">iOS</string>
+    <string name="tailscale_os_short_android" translatable="false">And</string>
+    <string name="tailscale_label_ipv4" translatable="false">IPv4</string>
+    <string name="tailscale_label_ipv6" translatable="false">IPv6</string>
+    <string name="tailscale_label_magicdns" translatable="false">MagicDNS</string>
+    <string name="tailscale_log_level_info" translatable="false">I</string>
+    <string name="tailscale_log_level_warn" translatable="false">W</string>
+    <string name="tailscale_log_level_error" translatable="false">E</string>
+    <string name="tailscale_more">More options</string>
     <string name="tailscale_enable">Enable Tailscale</string>
-    <string name="tailscale_enable_summary">Runs a userspace Tailscale node beside the proxy. Tailnet traffic is split to it, so no second VPN is needed.</string>
-    <string name="tailscale_disabled_hint">Enable Tailscale to sign in and see your tailnet devices. Proxy and tailnet work at the same time.</string>
-    <string name="tailscale_running_hint">Tailnet destinations (100.64.0.0/10, *.ts.net) go through Tailscale; everything else follows your proxy rules.</string>
-    <string name="tailscale_status">Status</string>
-    <string name="tailscale_not_running">Not running</string>
-    <string name="tailscale_account">Account</string>
-    <string name="tailscale_ip">Tailscale IP</string>
-    <string name="tailscale_device_name">Device name</string>
+    <string name="tailscale_copied">Copied</string>
+    <string name="tailscale_copy">Copy</string>
+    <string name="tailscale_copy_all">Copy all</string>
+    <string name="tailscale_share">Share</string>
+    <string name="tailscale_phase_off">Off</string>
+    <string name="tailscale_phase_starting">Starting…</string>
+    <string name="tailscale_phase_needs_login">Not signed in</string>
+    <string name="tailscale_phase_needs_machine_auth">Waiting for approval</string>
+    <string name="tailscale_phase_running">Connected</string>
+    <string name="tailscale_phase_stopping">Stopping…</string>
+    <string name="tailscale_phase_error">Error</string>
+    <string name="tailscale_off_summary">Runs a Tailscale node on this device when turned on</string>
+    <string name="tailscale_needs_login_summary">Sign in to join your tailnet</string>
+    <string name="tailscale_needs_machine_auth_summary">An admin of your tailnet must approve this device</string>
+    <string name="tailscale_login_browser">Sign in with browser</string>
+    <string name="tailscale_login_auth_key">Use an auth key instead</string>
     <string name="tailscale_login">Sign in</string>
     <string name="tailscale_logout">Sign out</string>
-    <string name="tailscale_open_login">Open login page</string>
-    <string name="tailscale_login_hint">Finish signing in in the browser, then return to this screen.</string>
-    <string name="tailscale_devices">Devices</string>
-    <string name="tailscale_no_devices">No devices yet</string>
-    <string name="tailscale_login_required">Sign in to Tailscale to see devices.</string>
-    <string name="tailscale_online">Online</string>
-    <string name="tailscale_offline">Offline</string>
+    <string name="tailscale_logout_confirm">This device will leave your tailnet and needs to sign in again to reach it.</string>
+    <string name="tailscale_switch_account">Switch account</string>
+    <string name="tailscale_switch_account_confirm">Sign out of the current account and sign in with another one in the browser?</string>
+    <string name="tailscale_refresh">Refresh</string>
+    <string name="tailscale_admin_console">Open admin console</string>
+    <string name="tailscale_error_port_in_use">A local port is in use; Tailscale cannot start</string>
+    <string name="tailscale_error_port_action">Change local ports</string>
+    <string name="tailscale_error_start_failed">Tailscale failed to start</string>
+    <string name="tailscale_error_login_failed">Sign-in failed</string>
+    <string name="tailscale_error_control_unreachable">Cannot reach the control server</string>
+    <string name="tailscale_v2ray_not_running">v2rayNG service is not running; start it to reach tailnet devices</string>
+    <string name="tailscale_v2ray_start">Start</string>
     <string name="tailscale_exit_node">Exit node</string>
     <string name="tailscale_exit_node_none">None</string>
-    <string name="tailscale_exit_node_badge">Exit node</string>
-    <string name="tailscale_exit_node_summary">Tailnet-routed traffic exits through this node.</string>
-    <string name="tailscale_accept_routes">Accept subnet routes</string>
-    <string name="tailscale_accept_routes_summary">Follow subnets advertised by peers.</string>
-    <string name="tailscale_route_all">Route all traffic through Tailscale</string>
-    <string name="tailscale_route_all_summary">Requires an exit node. Internet traffic bypasses the Xray proxy.</string>
-    <string name="tailscale_control_url">Control server</string>
-    <string name="tailscale_control_url_summary">Optional: self-hosted Headscale URL, applied on next start.</string>
-    <string name="tailscale_hostname">Device name</string>
-    <string name="tailscale_hostname_summary">Name shown in the Tailscale admin console.</string>
-    <string name="tailscale_auth_key">Auth key (optional)</string>
-    <string name="tailscale_auth_key_summary">Join without opening a browser. Applied on the next start.</string>
-    <string name="tailscale_advanced">Advanced</string>
-    <string name="tailscale_logs">Bridge logs</string>
-    <string name="tailscale_details">Details</string>
+    <string name="tailscale_exit_node_summary">Internet traffic follows v2rayNG routing rules through the proxy or directly. After you choose an exit node, internet traffic is forwarded by it instead of the Xray proxy</string>
+    <string name="tailscale_exit_node_active_summary">Internet traffic is forwarded by this device, not the Xray proxy</string>
+    <string name="tailscale_exit_node_unavailable">Exit node %1$s is unavailable, so internet traffic is blocked. Choose another exit node or stop using one.</string>
+    <string name="tailscale_exit_node_change">Choose another</string>
+    <string name="tailscale_exit_node_stop">Stop using</string>
+    <string name="tailscale_exit_node_use">Use as exit node</string>
+    <string name="tailscale_exit_node_in_use">In use</string>
+    <string name="tailscale_exit_node_pick">Choose exit node</string>
+    <string name="tailscale_devices_header">Devices · %1$d online / %2$d</string>
+    <string name="tailscale_devices_empty">No other devices in this tailnet yet</string>
+    <string name="tailscale_online">Online</string>
+    <string name="tailscale_offline">Offline</string>
+    <string name="tailscale_last_seen_just_now">Just now</string>
+    <string name="tailscale_conn_direct">Direct</string>
+    <string name="tailscale_conn_relay">Relay</string>
+    <string name="tailscale_conn_relay_region">Relay (%1$s)</string>
+    <string name="tailscale_label_system">System</string>
+    <string name="tailscale_label_subnet_routes">Subnet routes</string>
     <string name="tailscale_ping">Ping</string>
-    <string name="tailscale_copy">Copy</string>
-    <string name="tailscale_save">Save</string>
-    <string name="tailscale_cancel">Cancel</string>
-    <string name="tailscale_refresh">Refresh</string>
-    <string name="tailscale_apply">Apply</string>
-    <string name="tailscale_sign_out_confirm">Sign out of Tailscale? The node keeps running but needs a new login.</string>
-    <string name="tailscale_error">Error: %1$s</string>
-    <string name="notification_channel_tailscale">Tailscale</string>
-    <string name="tailscale_dns">DNS</string>
-    <string name="tailscale_os">OS</string>
-    <string name="tailscale_rx_tx">RX / TX</string>
-    <string name="tailscale_yes">Yes</string>
-    <string name="tailscale_pending">…</string>
-    <string name="tailscale_empty">—</string>
-    <string name="tailscale_bytes_b">B</string>
-    <string name="tailscale_bytes_kb">KB</string>
-    <string name="tailscale_bytes_mb">MB</string>
-    <string name="tailscale_bytes_gb">GB</string>
-    <string name="tailscale_bytes_tb">TB</string>
-    <string name="tailscale_state_running">Running</string>
-    <string name="tailscale_state_needs_login">Needs login</string>
-    <string name="tailscale_state_needs_machine_auth">Needs machine authentication</string>
-    <string name="tailscale_state_starting">Starting</string>
-    <string name="tailscale_state_stopped">Stopped</string>
-    <string name="tailscale_state_unknown">Unknown</string>
-    <string name="tailscale_unknown_error">Unknown error</string>
+    <string name="tailscale_ping_pending">Pinging…</string>
+    <string name="tailscale_ping_failed">Ping failed: %1$s</string>
+    <string name="tailscale_ping_no_reply">No result received</string>
+    <string name="tailscale_advanced">Advanced</string>
+    <string name="tailscale_advanced_collapsed_summary">Subnet routes · Device name · Control server · Auth key · Logs</string>
+    <string name="tailscale_accept_routes">Accept subnet routes</string>
+    <string name="tailscale_accept_routes_summary">Reach LAN ranges advertised by other devices, such as 192.168.50.0/24 at home</string>
+    <string name="tailscale_hostname">Device name</string>
+    <string name="tailscale_hostname_summary">Name shown in the tailnet; reconnects automatically after a change</string>
+    <string name="tailscale_hostname_auto">Automatic</string>
+    <string name="tailscale_hostname_hint">Leave empty to use a name based on the device model</string>
+    <string name="tailscale_control_url">Control server</string>
+    <string name="tailscale_control_url_summary">Changing it requires signing in again</string>
+    <string name="tailscale_control_official">Official</string>
+    <string name="tailscale_control_default">Default (official Tailscale)</string>
+    <string name="tailscale_control_default_login_hint">Default (official Tailscale). Change it before signing in to use a self-hosted Headscale</string>
+    <string name="tailscale_control_url_label">Address</string>
+    <string name="tailscale_control_url_hint">Leave empty for official Tailscale, or enter a full address such as https://headscale.example.com</string>
+    <string name="tailscale_control_url_invalid">Enter an address starting with http:// or https://</string>
+    <string name="tailscale_auth_key">Auth key</string>
+    <string name="tailscale_auth_key_summary">Sign in without a browser; used only once at sign-in</string>
+    <string name="tailscale_auth_key_hint">Starts with tskey-</string>
+    <string name="tailscale_auth_key_hint_replace">A key is already set; enter a new one to replace it</string>
+    <string name="tailscale_clear">Clear</string>
+    <string name="tailscale_value_set">Set</string>
+    <string name="tailscale_value_not_set">Not set</string>
+    <string name="tailscale_value_none_added">None added</string>
+    <string name="tailscale_extra_domains">Internal domains</string>
+    <string name="tailscale_extra_domains_summary">These domains are resolved and forwarded by Tailscale; ts.net is included by default</string>
+    <string name="tailscale_extra_domains_hint">One per line, in Xray domain rule syntax such as domain:corp.example. A bare domain is saved as domain:…</string>
+    <string name="tailscale_ports">Local ports</string>
+    <string name="tailscale_ports_summary">SOCKS %1$d · DNS %2$d; change only if a port conflicts</string>
+    <string name="tailscale_port_socks">SOCKS port</string>
+    <string name="tailscale_port_dns">DNS port</string>
+    <string name="tailscale_ports_hint">Between %1$d and %2$d, and the two must differ</string>
+    <string name="tailscale_logs">Logs</string>
+    <string name="tailscale_logs_summary">View Tailscale logs to troubleshoot connections</string>
+    <string name="tailscale_logs_title">Tailscale logs</string>
+    <string name="tailscale_logs_filter_all">All</string>
+    <string name="tailscale_logs_filter_warnings">Warnings and errors</string>
+    <string name="tailscale_logs_footer">Only the last %1$d lines are kept. Auth keys and login link tokens are removed before sharing.</string>
+    <string name="tailscale_logs_empty">No logs yet</string>
+    <string name="tailscale_logs_unavailable">Tailscale is not running, so there are no logs to show</string>
+    <string name="tailscale_how_it_works">How it works</string>
+    <string name="tailscale_how_step1">Tailscale runs in user space inside the app, without taking the system VPN, alongside the v2rayNG proxy.</string>
+    <string name="tailscale_how_step2">While the v2rayNG service runs, traffic to tailnet addresses and MagicDNS names goes to Tailscale automatically.</string>
+    <string name="tailscale_how_step3">Other traffic follows your routing rules through the proxy or directly, as before.</string>
+    <string name="tailscale_before_enable">Before turning on</string>
+    <string name="tailscale_before_login">Before signing in</string>
+    <string name="tailscale_login_footer">After you sign in, traffic to tailnet devices (100.64.0.0/10 and MagicDNS names) goes to Tailscale and everything else still follows v2rayNG routing rules. No second VPN is needed.</string>
+    <plurals name="tailscale_last_seen_minutes">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="tailscale_last_seen_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="tailscale_last_seen_days">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="tailscale_last_seen_months">
+        <item quantity="one">%d month ago</item>
+        <item quantity="other">%d months ago</item>
+    </plurals>
+    <plurals name="tailscale_last_seen_years">
+        <item quantity="one">%d year ago</item>
+        <item quantity="other">%d years ago</item>
+    </plurals>
+    <plurals name="tailscale_extra_domains_count">
+        <item quantity="one">%d domain</item>
+        <item quantity="other">%d domains</item>
+    </plurals>
 </resources>

@@ -158,6 +158,9 @@
             android:name=".ui.mobile.TailscaleActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.mobile.tailscale.TailscaleLogsActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.mobile.RoutingSettingActivity"
             android:exported="false" />
         <activity
