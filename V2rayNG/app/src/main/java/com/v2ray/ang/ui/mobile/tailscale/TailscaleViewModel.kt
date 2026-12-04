@@ -231,7 +231,8 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
                 startWaitJob?.cancel()
                 send(Command.Stop)
             }
-            if (coreRunning && !isDaemonUp(previousPhase)) {
+            // Enabling reloads from the daemon once it is up; a stopped daemon cannot drop its own routes.
+            if (!enabled && coreRunning && !isDaemonUp(previousPhase)) {
                 LauncherManager.reloadCoreIfRunning(app, tunRoutesChanged = true)
             }
         }
