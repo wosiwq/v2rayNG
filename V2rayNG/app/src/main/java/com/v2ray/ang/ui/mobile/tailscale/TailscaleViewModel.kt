@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.handler.SettingsChangeManager
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.tailscale.Phase
 import com.v2ray.ang.tailscale.TailscaleIpc
@@ -219,9 +219,9 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setEnabled(enabled: Boolean) {
         if (enabled == _state.value.enabled) return
+        val previousPhase = _state.value.daemon?.phase
+        val coreRunning = _state.value.v2rayRunning == true
         _state.update { it.copy(enabled = enabled, daemon = null, loginPending = false, ping = null) }
-        // Tailnet routing is injected into the Xray config only while Tailscale is enabled.
-        SettingsChangeManager.makeRestartService()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { TailscaleSettings.setEnabled(enabled) }
             if (enabled) {
@@ -230,6 +230,9 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
             } else {
                 startWaitJob?.cancel()
                 send(Command.Stop)
+            }
+            if (coreRunning && !isDaemonUp(previousPhase)) {
+                LauncherManager.reloadCoreIfRunning(app, tunRoutesChanged = true)
             }
         }
     }
@@ -288,7 +291,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(ping = null) }
     }
 
-    fun setAcceptRoutes(value: Boolean) = applySetting { TailscaleSettings.setAcceptRoutes(value) }
+    fun setAcceptRoutes(value: Boolean) = applySetting(affectsCoreConfig = true, tunRoutesChanged = true) { TailscaleSettings.setAcceptRoutes(value) }
 
     fun setHostname(value: String) = applySetting { TailscaleSettings.setHostname(value) }
 
@@ -296,21 +299,27 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setAuthKey(value: String) = applySetting { TailscaleSettings.setAuthKey(value) }
 
-    fun setExtraDomains(domains: List<String>) = applySetting { TailscaleSettings.saveExtraDomains(domains) }
+    fun setExtraDomains(domains: List<String>) = applySetting(affectsCoreConfig = true) { TailscaleSettings.saveExtraDomains(domains) }
 
-    fun setPorts(socks: Int, dns: Int) = applySetting {
+    fun setPorts(socks: Int, dns: Int) = applySetting(affectsCoreConfig = true) {
         TailscaleSettings.setSocksPort(socks)
         TailscaleSettings.setDnsPort(dns)
     }
 
-    private fun applySetting(write: () -> Unit) {
+    private fun applySetting(
+        affectsCoreConfig: Boolean = false,
+        tunRoutesChanged: Boolean = false,
+        write: () -> Unit,
+    ) {
         viewModelScope.launch {
+            val phase = _state.value.daemon?.phase
+            val coreRunning = _state.value.v2rayRunning == true
+            val enabled = _state.value.enabled
             val settings = withContext(Dispatchers.IO) {
                 write()
                 readSettings()
             }
             _state.update { it.copy(settings = settings) }
-            val phase = _state.value.daemon?.phase
             val sent = if (isDaemonUp(phase)) {
                 sendToDaemon(Command.ApplySettings)
             } else {
@@ -321,7 +330,9 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 false
             }
-            if (needsCoreRestartHint(sent, phase)) SettingsChangeManager.makeRestartService()
+            if (shouldReloadCoreWhenDaemonUnavailable(enabled, affectsCoreConfig, coreRunning, phase) && needsCoreRestartHint(sent, phase)) {
+                LauncherManager.reloadCoreIfRunning(app, tunRoutesChanged)
+            }
         }
     }
 

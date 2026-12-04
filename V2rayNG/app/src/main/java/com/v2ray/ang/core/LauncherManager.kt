@@ -61,6 +61,15 @@ object LauncherManager {
         MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_RESTART, "")
     }
 
+    /** Reloads the active daemon, rebuilding the VPN interface when its routes changed. */
+    fun reloadCoreIfRunning(context: Context, tunRoutesChanged: Boolean) {
+        if (tunRoutesChanged && SettingsManager.isVpnMode() && !SettingsManager.isRootMode()) {
+            restartService(context)
+        } else {
+            MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_RELOAD, "")
+        }
+    }
+
     /** Restarts the active daemon, or delegates to the caller's permission-aware start flow. */
     fun restartServiceOrStart(context: Context, startIfStopped: () -> Unit) {
         MessageHelper.sendMsg2ServiceForResult(context, AppConfig.MSG_STATE_RESTART, "") { handled ->

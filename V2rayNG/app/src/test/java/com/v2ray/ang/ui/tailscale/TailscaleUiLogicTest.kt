@@ -28,6 +28,7 @@ import com.v2ray.ang.ui.mobile.tailscale.peerConnection
 import com.v2ray.ang.ui.mobile.tailscale.peerDisplayName
 import com.v2ray.ang.ui.mobile.tailscale.screenPhase
 import com.v2ray.ang.ui.mobile.tailscale.sortPeers
+import com.v2ray.ang.ui.mobile.tailscale.shouldReloadCoreWhenDaemonUnavailable
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -63,6 +64,15 @@ class TailscaleUiLogicTest {
         assertFalse(isDaemonAlive(null))
         assertFalse(isDaemonAlive(TailscaleUiState(Phase.OFF)))
         assertTrue(isDaemonAlive(TailscaleUiState(Phase.STARTING)))
+    }
+
+    @Test
+    fun reloadsCoreOnlyForEnabledCoreSettingsWhenDaemonIsUnavailable() {
+        assertTrue(shouldReloadCoreWhenDaemonUnavailable(true, true, true, Phase.ERROR))
+        assertFalse(shouldReloadCoreWhenDaemonUnavailable(false, true, true, Phase.ERROR))
+        assertFalse(shouldReloadCoreWhenDaemonUnavailable(true, false, true, Phase.ERROR))
+        assertFalse(shouldReloadCoreWhenDaemonUnavailable(true, true, false, Phase.ERROR))
+        assertFalse(shouldReloadCoreWhenDaemonUnavailable(true, true, true, Phase.RUNNING))
     }
 
     @Test

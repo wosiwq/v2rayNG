@@ -40,6 +40,13 @@ fun isDaemonUp(phase: Phase?): Boolean =
 // The daemon reloads Xray itself only once it is up; otherwise the core restart flag carries the change.
 fun needsCoreRestartHint(sentToDaemon: Boolean, phase: Phase?): Boolean = !sentToDaemon || !isDaemonUp(phase)
 
+fun shouldReloadCoreWhenDaemonUnavailable(
+    enabled: Boolean,
+    affectsCoreConfig: Boolean,
+    coreRunning: Boolean,
+    phase: Phase?,
+): Boolean = enabled && affectsCoreConfig && coreRunning && !isDaemonUp(phase)
+
 fun isSignedIn(phase: ScreenPhase): Boolean =
     phase == ScreenPhase.RUNNING || phase == ScreenPhase.NEEDS_MACHINE_AUTH
 

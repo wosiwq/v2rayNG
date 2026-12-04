@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.enums.NotificationChannelType
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.tailscale.ErrorCode
 import com.v2ray.ang.tailscale.ExitNodeStatus
@@ -238,7 +239,7 @@ class TailscaleService : Service() {
             try {
                 startService(redeliver)
             } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "tailscale service sticky redeliver failed", e)
+                LogUtil.w(AppConfig.TAG, "component=tailscale op=start-redeliver mode=${coreMode()}", e)
             }
         }
         return START_NOT_STICKY
@@ -333,11 +334,17 @@ class TailscaleService : Service() {
                 withTimeout(DESTROY_STOP_TIMEOUT_MS) { stopJob.join() }
             }
         } catch (e: Exception) {
-            LogUtil.w(AppConfig.TAG, "tailscale stop destroy-timeout", e)
+            LogUtil.w(AppConfig.TAG, "component=tailscale op=stop mode=${coreMode()} phase=destroy-timeout", e)
         } finally {
             scope.cancel()
         }
         super.onDestroy()
+    }
+
+    private fun coreMode(): String = when {
+        SettingsManager.isRootMode() -> "root"
+        SettingsManager.isVpnMode() -> "vpn"
+        else -> "proxy"
     }
 }
 

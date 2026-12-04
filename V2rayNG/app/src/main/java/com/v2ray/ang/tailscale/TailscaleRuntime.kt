@@ -63,7 +63,11 @@ internal class TailscaleRuntime(
         lifecycleMutex.withLock {
             if (bridge != null) return@withLock true
             stopping.set(false)
-            startLocked()
+            val started = startLocked()
+            if (started) {
+                scheduleCoreReload("start", tunRoutesChanged = true)
+            }
+            started
         }
     }
 
@@ -127,7 +131,7 @@ internal class TailscaleRuntime(
                 try {
                     b.stop()
                 } catch (cleanup: Throwable) {
-                    LogUtil.w(AppConfig.TAG, "tailscale runtime post-start cancel cleanup failed", cleanup)
+                    LogUtil.w(AppConfig.TAG, "component=tailscale op=start-cleanup mode=${coreMode()}", cleanup)
                 }
                 return false
             }
@@ -152,14 +156,14 @@ internal class TailscaleRuntime(
             if (cancelledByStop) {
                 LogUtil.i(AppConfig.TAG, "tailscale runtime start cancelled by stop")
             } else {
-                LogUtil.e(AppConfig.TAG, "tailscale runtime start failed code=$code", t)
+                LogUtil.e(AppConfig.TAG, "component=tailscale op=start mode=${coreMode()} code=$code", t)
             }
             observer?.unregister()
             networkObserver = null
             try {
                 created?.stop()
             } catch (cleanup: Throwable) {
-                LogUtil.w(AppConfig.TAG, "tailscale runtime start cleanup failed", cleanup)
+                LogUtil.w(AppConfig.TAG, "component=tailscale op=start-cleanup mode=${coreMode()}", cleanup)
             }
             bridge = null
             appliedSettings = null
@@ -182,15 +186,19 @@ internal class TailscaleRuntime(
     }
 
     suspend fun stop(emitOff: Boolean = true) = withContext(Dispatchers.IO) {
+        val hadRuntime = bridge != null || startingBridge != null
         stopping.set(true)
         coreReloadJob?.cancel()
         coreReloadJob = null
         startingBridge?.let { b ->
             runCatching { b.stop() }
-                .onFailure { LogUtil.w(AppConfig.TAG, "tailscale runtime cancel-starting failed", it) }
+                .onFailure { LogUtil.w(AppConfig.TAG, "component=tailscale op=stop-starting mode=${coreMode()}", it) }
         }
         lifecycleMutex.withLock {
             stopLocked(emitOff)
+        }
+        if (hadRuntime && !TailscaleSettings.isEnabled()) {
+            reloadCoreNow("stop", tunRoutesChanged = true)
         }
     }
 
@@ -206,7 +214,7 @@ internal class TailscaleRuntime(
             try {
                 b.stop()
             } catch (t: Throwable) {
-                LogUtil.w(AppConfig.TAG, "tailscale runtime stop failed", t)
+                LogUtil.w(AppConfig.TAG, "component=tailscale op=stop mode=${coreMode()}", t)
             }
         }
         if (emitOff) {
@@ -237,7 +245,7 @@ internal class TailscaleRuntime(
         try {
             b.logout()
         } catch (t: Throwable) {
-            LogUtil.e(AppConfig.TAG, "tailscale runtime logout failed", t)
+            LogUtil.e(AppConfig.TAG, "component=tailscale op=logout mode=${coreMode()}", t)
         }
     }
 
@@ -330,7 +338,7 @@ internal class TailscaleRuntime(
             val res = b.ping(ip)
             true to res
         } catch (t: Throwable) {
-            LogUtil.w(AppConfig.TAG, "tailscale runtime ping failed", t)
+            LogUtil.w(AppConfig.TAG, "component=tailscale op=ping mode=${coreMode()}", t)
             false to TailscaleIpc.redactLogs(t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName)
         }
     }
@@ -349,7 +357,7 @@ internal class TailscaleRuntime(
             try {
                 b.notifyNetworkChanged(snap.interfacesJson, snap.defaultInterface, snap.defaultGateway)
             } catch (t: Throwable) {
-                LogUtil.w(AppConfig.TAG, "tailscale runtime notify-network-changed failed", t)
+                LogUtil.w(AppConfig.TAG, "component=tailscale op=network-change mode=${coreMode()}", t)
             }
         } else {
             Tsbridge.setInterfacesJSON(snap.interfacesJson)
@@ -413,7 +421,10 @@ internal class TailscaleRuntime(
         }
     }
 
-    private fun scheduleCoreReload(reason: String, tunRoutesChanged: Boolean = false) {
+    private fun scheduleCoreReload(
+        reason: String,
+        tunRoutesChanged: Boolean = false,
+    ) {
         if (stopping.get()) return
         if (tunRoutesChanged) pendingTunRoutesChanged.set(true)
         coreReloadJob?.cancel()
@@ -421,33 +432,43 @@ internal class TailscaleRuntime(
             delay(CORE_RELOAD_DEBOUNCE_MS)
             if (stopping.get()) return@launch
             val routesChanged = pendingTunRoutesChanged.getAndSet(false)
-            try {
-                if (!CoreServiceManager.isRunning()) {
-                    LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload skipped reason=$reason: core is not running")
-                    return@launch
-                }
-                when (coreReloadAction(routesChanged, SettingsManager.isVpnMode(), SettingsManager.isRootMode())) {
-                    CoreReloadAction.RESTART_SERVICE -> {
-                        LauncherManager.restartService(appContext)
-                        LogUtil.i(AppConfig.TAG, "tailscale runtime core-restart reason=$reason")
-                    }
-                    CoreReloadAction.RELOAD_IN_PLACE -> {
-                        val reloaded = CoreServiceManager.reloadCoreIfRunning(reason)
-                        if (reloaded) {
-                            LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "tailscale runtime core-reload reason=$reason failed", e)
-            }
+            reloadCoreNow(reason, routesChanged)
         }
+    }
+
+    private fun reloadCoreNow(reason: String, tunRoutesChanged: Boolean) {
+        try {
+            if (!CoreServiceManager.isRunning()) {
+                LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload skipped reason=$reason: core is not running")
+                return
+            }
+            when (coreReloadAction(tunRoutesChanged, SettingsManager.isVpnMode(), SettingsManager.isRootMode())) {
+                CoreReloadAction.RESTART_SERVICE -> {
+                    LauncherManager.restartService(appContext)
+                    LogUtil.i(AppConfig.TAG, "tailscale runtime core-restart reason=$reason")
+                }
+                CoreReloadAction.RELOAD_IN_PLACE -> {
+                    val reloaded = CoreServiceManager.reloadCoreIfRunning(reason)
+                    if (reloaded) {
+                        LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "component=tailscale op=reload mode=${coreMode()} reason=$reason", e)
+        }
+    }
+
+    private fun coreMode(): String = when {
+        SettingsManager.isRootMode() -> "root"
+        SettingsManager.isVpnMode() -> "vpn"
+        else -> "proxy"
     }
 
     private fun emitCommandError(t: Throwable, duringLogin: Boolean, op: String) {
         val code = TailscaleStatusParser.classifyError(t, duringLogin = duringLogin)
         val detail = TailscaleIpc.redactLogs(t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName)
-        LogUtil.e(AppConfig.TAG, "tailscale runtime $op failed code=$code", t)
+        LogUtil.e(AppConfig.TAG, "component=tailscale op=$op mode=${coreMode()} code=$code", t)
         val current = lastState
         publishState(
             current.copy(

@@ -539,6 +539,12 @@ object CoreServiceManager {
                     }
                 }
 
+                AppConfig.MSG_STATE_RELOAD -> {
+                    connectionTestScope.launch {
+                        reloadCoreIfRunning("tailscale-settings")
+                    }
+                }
+
                 AppConfig.MSG_MEASURE_DELAY -> {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     measureV2rayDelay(intent.getStringExtra("content").orEmpty())
