@@ -104,7 +104,6 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
     var selectedPeer by remember { mutableStateOf<TailscalePeer?>(null) }
     var pingResult by remember { mutableStateOf<String?>(null) }
     var acceptRoutes by remember { mutableStateOf(TailscaleSettings.isAcceptRoutes()) }
-    var routeAll by remember { mutableStateOf(TailscaleSettings.isRouteAll()) }
     var exitNodeId by remember { mutableStateOf(TailscaleSettings.getExitNode()) }
     var hostname by remember { mutableStateOf(TailscaleSettings.getHostname()) }
     var authKey by remember { mutableStateOf(TailscaleSettings.getAuthKey()) }
@@ -310,7 +309,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         onSelected = { id ->
                             exitNodeId = id
                             scope.launch(Dispatchers.IO) { TailscaleManager.setExitNode(id) }
-                            if (routeAll) SettingsChangeManager.makeRestartService()
+                            SettingsChangeManager.makeRestartService()
                         }
                     )
                 }
@@ -363,18 +362,6 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                             scope.launch(Dispatchers.IO) {
                                 TailscaleManager.setAcceptRoutes(checked, context)
                             }
-                        }
-                    )
-                }
-                item {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.tailscale_route_all),
-                        summary = stringResource(R.string.tailscale_route_all_summary),
-                        checked = routeAll,
-                        onCheckedChange = { checked ->
-                            routeAll = checked
-                            MmkvManager.encodeSettings(TailscaleSettings.PREF_ROUTE_ALL, checked)
-                            SettingsChangeManager.makeRestartService()
                         }
                     )
                 }

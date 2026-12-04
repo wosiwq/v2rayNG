@@ -59,7 +59,7 @@ object TailscaleConfigInjector {
                 socksPort = TailscaleSettings.getSocksPort(),
                 dnsPort = TailscaleSettings.getDnsPort(),
                 domains = TailscaleSettings.getDomains(),
-                routeAll = TailscaleSettings.isRouteAll() && TailscaleSettings.getExitNode().isNotEmpty(),
+                routeAll = TailscaleSettings.isExitNodeSelected(),
                 vpnMode = SettingsManager.isVpnMode(),
                 hevTun = SettingsManager.isUsingHevTun(),
                 subnetRoutes = if (TailscaleSettings.isAcceptRoutes()) TailscaleSettings.getRoutes() else emptyList(),

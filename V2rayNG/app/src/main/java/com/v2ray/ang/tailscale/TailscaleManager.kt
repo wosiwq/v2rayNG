@@ -243,10 +243,6 @@ object TailscaleManager {
         }
     }
 
-    fun setRouteAll(enabled: Boolean) {
-        MmkvManager.encodeSettings(TailscaleSettings.PREF_ROUTE_ALL, enabled)
-    }
-
     fun setHostname(hostname: String) {
         MmkvManager.encodeSettings(TailscaleSettings.PREF_HOSTNAME, hostname.trim())
         synchronized(lock) { bridge }?.let {

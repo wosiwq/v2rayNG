@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.Utils
+import java.security.SecureRandom
 
 /**
  * Preferences and constants of the embedded Tailscale node.
@@ -18,10 +19,12 @@ object TailscaleSettings {
     const val PREF_DNS_PORT = "pref_tailscale_dns_port"
     const val PREF_EXIT_NODE = "pref_tailscale_exit_node"
     const val PREF_ACCEPT_ROUTES = "pref_tailscale_accept_routes"
-    const val PREF_ROUTE_ALL = "pref_tailscale_route_all"
     const val PREF_DOMAINS = "pref_tailscale_domains"
     const val PREF_ROUTES = "pref_tailscale_routes"
     const val PREF_CONTROL_URL = "pref_tailscale_control_url"
+    const val PREF_SOCKS_USER = "pref_tailscale_socks_user"
+    const val PREF_SOCKS_PASS = "pref_tailscale_socks_pass"
+    const val PREF_EXTRA_DOMAINS = "pref_tailscale_extra_domains"
 
     const val SOCKS_PORT_DEFAULT = 11808
     const val DNS_PORT_DEFAULT = 15353
@@ -42,6 +45,10 @@ object TailscaleSettings {
 
     fun getAuthKey(): String = MmkvManager.decodeSettingsString(PREF_AUTH_KEY).orEmpty()
 
+    fun clearAuthKey() {
+        MmkvManager.encodeSettings(PREF_AUTH_KEY, "")
+    }
+
     fun getControlUrl(): String = MmkvManager.decodeSettingsString(PREF_CONTROL_URL).orEmpty()
 
     fun getSocksPort(): Int =
@@ -50,31 +57,61 @@ object TailscaleSettings {
     fun getDnsPort(): Int =
         Utils.parseInt(MmkvManager.decodeSettingsString(PREF_DNS_PORT), DNS_PORT_DEFAULT)
 
+    /** Generated once per install; re-read after writing so a concurrent first read in the other process converges. */
+    fun getSocksCredentials(): Pair<String, String> {
+        val user = getOrCreateSecret(PREF_SOCKS_USER)
+        val pass = getOrCreateSecret(PREF_SOCKS_PASS)
+        return user to pass
+    }
+
+    private fun getOrCreateSecret(key: String): String {
+        MmkvManager.decodeSettingsString(key)?.takeIf { it.isNotEmpty() }?.let { return it }
+        MmkvManager.encodeSettings(key, randomHex())
+        return MmkvManager.decodeSettingsString(key).orEmpty()
+    }
+
+    internal fun randomHex(random: SecureRandom = SecureRandom()): String {
+        val bytes = ByteArray(16)
+        random.nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
     fun getExitNode(): String = MmkvManager.decodeSettingsString(PREF_EXIT_NODE).orEmpty()
+
+    fun isExitNodeSelected(): Boolean = getExitNode().isNotEmpty()
 
     fun isAcceptRoutes(): Boolean = MmkvManager.decodeSettingsBool(PREF_ACCEPT_ROUTES, true)
 
-    /** Route all TCP/UDP through the tailnet (requires an exit node). */
-    fun isRouteAll(): Boolean = MmkvManager.decodeSettingsBool(PREF_ROUTE_ALL, false)
+    /** Auto-detected MagicDNS domains, then user-added ones, then the default ts.net rule. */
+    fun getDomains(): List<String> =
+        mergeDomains(
+            parseStringList(MmkvManager.decodeSettingsString(PREF_DOMAINS)),
+            getExtraDomains(),
+        )
 
-    /**
-     * Domains resolved by the bridge's DNS listener: the MagicDNS suffix plus
-     * every peer's short and full DNS name.
-     */
-    fun getDomains(): List<String> {
-        val raw = MmkvManager.decodeSettingsString(PREF_DOMAINS).orEmpty()
-        if (raw.isBlank()) return listOf(DEFAULT_DOMAIN)
+    fun getExtraDomains(): List<String> =
+        normalize(parseStringList(MmkvManager.decodeSettingsString(PREF_EXTRA_DOMAINS)))
+
+    fun saveExtraDomains(domains: List<String>) {
+        MmkvManager.encodeSettings(PREF_EXTRA_DOMAINS, JsonUtil.toJson(normalize(domains)))
+    }
+
+    internal fun mergeDomains(auto: List<String>, extra: List<String>): List<String> =
+        normalize(auto + extra + DEFAULT_DOMAIN)
+
+    internal fun parseStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
         return try {
             val element = JsonParser.parseString(raw)
-            if (!element.isJsonArray) return listOf(DEFAULT_DOMAIN)
-            val out = element.asJsonArray.mapNotNull { e ->
-                e.takeIf { it.isJsonPrimitive }?.asString
-            }
-            (out + DEFAULT_DOMAIN).distinct()
+            if (!element.isJsonArray) return emptyList()
+            element.asJsonArray.mapNotNull { e -> e.takeIf { it.isJsonPrimitive }?.asString }
         } catch (_: Exception) {
-            listOf(DEFAULT_DOMAIN)
+            emptyList()
         }
     }
+
+    private fun normalize(values: List<String>): List<String> =
+        values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     fun saveDomains(domains: List<String>) {
         MmkvManager.encodeSettings(PREF_DOMAINS, JsonUtil.toJson(domains.distinct()))
