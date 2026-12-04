@@ -1,0 +1,213 @@
+name: Build APK (Tailscale)
+
+# Builds the Tailscale flavour of v2rayNG: libv2ray.aar is compiled from the
+# AndroidLibXrayLite submodule plus tailscale/tsbridge instead of being
+# downloaded, because Xray and tsnet must share one gomobile runtime.
+# Toolchain versions are read from upstream's build.yml so they follow upstream.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - '**.md'
+      - 'fastlane/**'
+  pull_request:
+    branches:
+      - master
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        required: false
+        type: string
+        default: ''
+      release:
+        description: Build signed release APKs (requires keystore secrets)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: auto
+      IS_RELEASE: ${{ inputs.release == true }}
+      HAS_KEYSTORE: ${{ secrets.APP_KEYSTORE_BASE64 != '' }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+        submodules: 'recursive'
+        fetch-depth: '0'
+
+    - name: Read toolchain versions from upstream build.yml
+      id: versions
+      run: |
+        f=.github/workflows/build.yml
+        ndk=$(grep -oE 'ndk;[0-9.]+' "$f" | head -1 | cut -d';' -f2)
+        packages=$(grep -oE "packages: '[^']+'" "$f" | head -1 | sed -E "s/packages: '(.*)'/\1/")
+        cmdline=$(grep -oE "cmdline-tools-version: '[0-9]+'" "$f" | head -1 | grep -oE '[0-9]+')
+        java=$(grep -oE "java-version: '[0-9]+'" "$f" | head -1 | grep -oE '[0-9]+')
+        for v in ndk packages cmdline java; do
+          if [ -z "${!v}" ]; then echo "::error::cannot read $v from $f"; exit 1; fi
+        done
+        {
+          echo "ndk=$ndk"
+          echo "packages=$packages"
+          echo "cmdline=$cmdline"
+          echo "java=$java"
+          echo "xray=$(git -C AndroidLibXrayLite describe --tags --always)"
+          echo "xray_rev=$(git rev-parse HEAD:AndroidLibXrayLite)"
+          echo "tailscale=$(tr -d '[:space:]' < tailscale/tailscale.version)"
+        } | tee -a "$GITHUB_OUTPUT"
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v4
+      with:
+        log-accepted-android-sdk-licenses: false
+        cmdline-tools-version: ${{ steps.versions.outputs.cmdline }}
+        packages: ${{ steps.versions.outputs.packages }}
+
+    - name: Install NDK
+      run: |
+        NDK=${{ steps.versions.outputs.ndk }}
+        echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=0 --install "ndk;$NDK"
+        echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
+        # Same pin as upstream build.yml so AGP strips with the installed NDK.
+        sed -i "10i\\
+        \\
+            ndkVersion = \"$NDK\"" ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
+
+    - name: Restore cached libhevtun
+      id: cache-libhevtun-restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+
+    - name: Build libhevtun
+      if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
+      run: bash compile-hevtun.sh
+
+    - name: Save libhevtun
+      if: steps.cache-libhevtun-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/libs
+        key: libhevtun-${{ runner.os }}-${{ env.NDK_HOME }}-${{ hashFiles('.git/modules/hev-socks5-tunnel/HEAD') }}-${{ hashFiles('compile-hevtun.sh') }}
+
+    - name: Copy libhevtun
+      run: cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
+
+    - name: Restore cached libv2ray (Xray + Tailscale)
+      id: cache-aar
+      if: env.IS_RELEASE != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: V2rayNG/app/libs/libv2ray.aar
+        key: libv2ray-ts-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
+
+    - name: Setup Go
+      if: steps.cache-aar.outputs.cache-hit != 'true'
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: AndroidLibXrayLite/go.mod
+        cache: false
+
+    - name: Build libv2ray (Xray + Tailscale)
+      if: steps.cache-aar.outputs.cache-hit != 'true'
+      run: |
+        go install golang.org/x/mobile/cmd/gomobile@latest
+        go install golang.org/x/mobile/cmd/gobind@latest
+        export PATH="$PATH:$(go env GOPATH)/bin"
+        bash tailscale/build-libv2ray.sh
+
+    - name: Save libv2ray
+      if: env.IS_RELEASE != 'true' && steps.cache-aar.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: V2rayNG/app/libs/libv2ray.aar
+        key: libv2ray-ts-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
+
+    - name: Setup Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: 'temurin'
+        java-version: ${{ steps.versions.outputs.java }}
+
+    - name: Unit tests
+      if: env.IS_RELEASE != 'true'
+      working-directory: V2rayNG
+      run: |
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew :app:testPlaystoreDebugUnitTest
+
+    - name: Check signing secrets
+      if: env.IS_RELEASE == 'true' && env.HAS_KEYSTORE != 'true'
+      run: |
+        echo "::error::Release builds need APP_KEYSTORE_BASE64, APP_KEYSTORE_PASSWORD, APP_KEYSTORE_ALIAS and APP_KEY_PASSWORD secrets."
+        exit 1
+
+    - name: Decode Keystore
+      if: env.HAS_KEYSTORE == 'true'
+      uses: timheuer/base64-to-file@v2.0.0
+      id: android_keystore
+      with:
+        fileName: "android_keystore.jks"
+        encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
+
+    - name: Build signed release APKs
+      if: env.HAS_KEYSTORE == 'true'
+      working-directory: V2rayNG
+      run: |
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew licenseFdroidReleaseReport
+        ./gradlew assembleRelease \
+          -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} \
+          -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} \
+          -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} \
+          -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
+
+    - name: Build debug APKs (no keystore configured)
+      if: env.HAS_KEYSTORE != 'true'
+      working-directory: V2rayNG
+      run: |
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew assemblePlaystoreDebug
+
+    - name: Check native libraries in APKs
+      run: |
+        find V2rayNG/app/build/outputs/apk -name '*.apk' | while read -r apk; do
+          libs=$(unzip -l "$apk" | grep -oE 'lib/[^/]+/lib(gojni|hev-socks5-tunnel)\.so' | sort -u)
+          echo "$apk"; echo "$libs"
+          echo "$libs" | grep -q libgojni.so || { echo "::error::libgojni.so missing in $apk"; exit 1; }
+          echo "$libs" | grep -q libhev-socks5-tunnel.so || { echo "::error::libhev-socks5-tunnel.so missing in $apk"; exit 1; }
+        done
+
+    - name: Write build info
+      run: |
+        cat > V2rayNG/app/build/outputs/apk/BUILD_INFO.txt <<EOF
+        commit=$(git rev-parse HEAD)
+        xray=${{ steps.versions.outputs.xray }}
+        tailscale=${{ steps.versions.outputs.tailscale }}
+        EOF
+
+    - name: Upload APKs
+      uses: actions/upload-artifact@v7
+      with:
+        name: apks
+        path: |
+          V2rayNG/app/build/outputs/apk/*/*/*.apk
+          V2rayNG/app/build/outputs/apk/BUILD_INFO.txt

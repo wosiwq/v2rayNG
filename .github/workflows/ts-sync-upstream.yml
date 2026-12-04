@@ -1,0 +1,102 @@
+name: Sync upstream (Tailscale)
+
+# Merges 2dust/v2rayNG master into this fork's master. The merge is built and
+# unit-tested on a staging branch first; master only moves when that passes.
+#
+# Upstream often edits .github/workflows/*. GITHUB_TOKEN may not push such
+# commits, so set a SYNC_TOKEN secret (fine-grained PAT on this repo with
+# Contents + Workflows read/write). Without it, syncs that touch upstream
+# workflow files fail at the push step.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ts-sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/2dust/v2rayNG.git
+  STAGING_BRANCH: ts-sync/upstream
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.merge.outputs.changed }}
+      upstream_sha: ${{ steps.merge.outputs.upstream_sha }}
+    steps:
+    - name: Checkout master
+      uses: actions/checkout@v7
+      with:
+        ref: master
+        fetch-depth: 0
+        token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+    - name: Merge upstream master
+      id: merge
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git remote add upstream "$UPSTREAM_URL"
+        git fetch --no-tags upstream master
+        upstream_sha=$(git rev-parse upstream/master)
+        echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+
+        if git merge-base --is-ancestor upstream/master HEAD; then
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          echo "Already up to date with upstream ${upstream_sha:0:8}." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        {
+          echo "### New upstream commits"
+          git log --oneline --no-merges HEAD..upstream/master | head -50 | sed 's/^/- /'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        if ! git merge --no-edit -m "Merge upstream 2dust/v2rayNG@${upstream_sha:0:8}" upstream/master; then
+          {
+            echo "### Merge conflict — manual merge needed"
+            git diff --name-only --diff-filter=U | sed 's/^/- /'
+            echo
+            echo "Run locally: git fetch upstream && git merge upstream/master, resolve, push to master."
+          } >> "$GITHUB_STEP_SUMMARY"
+          git merge --abort
+          exit 1
+        fi
+
+        git push --force origin "HEAD:refs/heads/$STAGING_BRANCH"
+        echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: merge
+    if: needs.merge.outputs.changed == 'true'
+    uses: ./.github/workflows/ts-build.yml
+    with:
+      ref: ts-sync/upstream
+    secrets: inherit
+
+  publish:
+    needs: [merge, build]
+    if: needs.merge.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout master
+      uses: actions/checkout@v7
+      with:
+        ref: master
+        fetch-depth: 0
+        token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+    - name: Fast-forward master
+      run: |
+        git fetch origin "$STAGING_BRANCH"
+        git merge --ff-only FETCH_HEAD
+        git push origin HEAD:master
+        git push origin --delete "$STAGING_BRANCH"
+        echo "master is now $(git rev-parse --short HEAD) (upstream ${{ needs.merge.outputs.upstream_sha }})" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">打开</string>
+    <string name="tailscale_svc_starting">正在启动…</string>
+    <string name="tailscale_svc_running">已连接 · %1$s</string>
+    <string name="tailscale_svc_needs_login">未登录，点按登录</string>
+    <string name="tailscale_svc_needs_machine_auth">等待设备审批</string>
+    <string name="tailscale_svc_exit_unavailable">出口节点不可用，已暂停联网</string>
+    <string name="tailscale_svc_stopping">正在停止…</string>
+    <string name="tailscale_svc_stopped">Tailscale 已停止</string>
+    <string name="tailscale_svc_error">Tailscale 错误：%1$s</string>
+    <string name="tailscale_svc_port_in_use">本地端口已被占用</string>
+    <string name="tailscale_svc_not_running">Tailscale 未运行</string>
+</resources>

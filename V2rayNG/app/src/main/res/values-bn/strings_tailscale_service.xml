@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">খুলুন</string>
+    <string name="tailscale_svc_starting">শুরু হচ্ছে…</string>
+    <string name="tailscale_svc_running">সংযুক্ত · %1$s</string>
+    <string name="tailscale_svc_needs_login">সাইন ইন করা নেই — সাইন ইন করতে ট্যাপ করুন</string>
+    <string name="tailscale_svc_needs_machine_auth">ডিভাইস অনুমোদনের অপেক্ষায়</string>
+    <string name="tailscale_svc_exit_unavailable">এক্সিট নোড অনুপলব্ধ — ইন্টারনেট বিরতিতে</string>
+    <string name="tailscale_svc_stopping">বন্ধ হচ্ছে…</string>
+    <string name="tailscale_svc_stopped">Tailscale বন্ধ হয়েছে</string>
+    <string name="tailscale_svc_error">Tailscale ত্রুটি: %1$s</string>
+    <string name="tailscale_svc_port_in_use">স্থানীয় পোর্ট ইতিমধ্যেই ব্যবহৃত হচ্ছে</string>
+    <string name="tailscale_svc_not_running">Tailscale চলছে না</string>
+</resources>
