@@ -343,6 +343,7 @@ class TailscaleConfigInjectorTest {
         assertEquals(15353, ts.port)
         assertEquals(domains, ts.domains)
         assertEquals(true, ts.skipFallback)
+        assertEquals(true, ts.finalQuery)
         assertEquals("tailscale-dns", ts.tag)
         assertEquals("1.1.1.1", servers[1])
         assertEquals(existing, servers[2])

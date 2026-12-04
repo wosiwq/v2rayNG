@@ -176,6 +176,8 @@ object TailscaleConfigInjector {
                 port = dnsPort,
                 domains = ArrayList(domains),
                 skipFallback = true,
+                // Tailnet names exist only here: an empty or NXDOMAIN answer is final, never retried on public DNS.
+                finalQuery = true,
                 tag = DNS_SERVER_TAG,
             )
         )

@@ -203,6 +203,33 @@ class TailscaleStatusParseTest {
     }
 
     @Test
+    fun extractAutoDomainsUsesMagicDnsLabelForShortName() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson).copy(
+            magicDnsSuffix = "tailnet.internal",
+            peers = listOf(
+                TailscalePeerUi(
+                    id = "p-mac",
+                    name = "jhs's MacBook Pro",
+                    dnsName = "jhss-macbook-pro.tailnet.internal.",
+                    os = "macOS",
+                    ipv4 = "100.64.0.2",
+                    ipv6 = "",
+                    online = true,
+                    lastSeenMs = 0,
+                    exitNodeCapable = false,
+                    subnetRoutes = emptyList(),
+                    connection = "direct",
+                    clientVersion = "",
+                ),
+            ),
+        )
+
+        val domains = TailscaleStatusParser.extractAutoDomains(snap)
+        assertTrue("full:jhss-macbook-pro" in domains)
+        assertFalse(domains.any { it.contains("macbook pro", ignoreCase = true) })
+    }
+
+    @Test
     fun needsLoginKeepsAuthUrlAndRedactsErrors() {
         val snap = TailscaleStatusParser.parseSnapshot(
             """{"backendState":"NeedsLogin","authUrl":"https://login.tailscale.com/a/secret123","errMessage":"auth failed with tskey-auth-abc123"}"""

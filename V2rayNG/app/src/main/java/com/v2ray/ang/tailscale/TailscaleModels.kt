@@ -199,8 +199,9 @@ object TailscaleStatusParser {
             if (dnsName.isNotEmpty() && !coveredBySuffix) {
                 out += "full:$dnsName"
             }
-            peer.name.trim().takeIf { isValidDnsLabel(it) }?.let {
-                out += "full:${it.lowercase()}"
+            // Short names resolve by the MagicDNS label, not the display name (e.g. "jhs's MacBook Pro").
+            dnsName.substringBefore('.').takeIf { isValidDnsLabel(it) }?.let {
+                out += "full:$it"
             }
         }
         return out.toList()
