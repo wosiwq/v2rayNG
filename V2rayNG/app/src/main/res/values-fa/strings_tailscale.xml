@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tailscale_title">Tailscale</string>
-    <string name="tailscale_open">باز کردن</string>
-    <string name="tailscale_starting">در حال شروع…</string>
-    <string name="tailscale_service_running">متصل · %1$s</string>
-    <string name="tailscale_service_needs_login">وارد نشده‌اید — برای ورود ضربه بزنید</string>
-    <string name="tailscale_service_stopped">Tailscale متوقف شد</string>
-    <string name="tailscale_service_error">خطای Tailscale: %1$s</string>
-    <string name="notification_channel_tailscale">Tailscale</string>
-    <string name="tailscale_unknown_error">خطای ناشناخته</string>
     <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">گزینه‌های بیشتر</string>
     <string name="tailscale_enable">فعال‌سازی Tailscale</string>

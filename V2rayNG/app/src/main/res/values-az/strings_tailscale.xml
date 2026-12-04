@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tailscale_title">Tailscale</string>
-    <string name="tailscale_open">Aç</string>
-    <string name="tailscale_starting">Başlayır…</string>
-    <string name="tailscale_service_running">Qoşuldu · %1$s</string>
-    <string name="tailscale_service_needs_login">Daxil olunmayıb — daxil olmaq üçün toxunun</string>
-    <string name="tailscale_service_stopped">Tailscale dayandırıldı</string>
-    <string name="tailscale_service_error">Tailscale xətası: %1$s</string>
-    <string name="notification_channel_tailscale">Tailscale</string>
-    <string name="tailscale_unknown_error">Naməlum xəta</string>
     <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">Digər seçimlər</string>
     <string name="tailscale_enable">Tailscale-i aktiv et</string>
