@@ -52,8 +52,7 @@ internal class TailscaleRuntime(
     private var appliedSettings: AppliedTailscaleSettings? = null
     private var networkObserver: TailscaleNetworkObserver? = null
     private var coreReloadJob: Job? = null
-    @Volatile
-    private var pendingTunRoutesChanged = false
+    private val pendingTunRoutesChanged = AtomicBoolean(false)
     private var socksCredentials: Pair<String, String>? = null
 
     fun isRunning(): Boolean = bridge != null
@@ -416,15 +415,18 @@ internal class TailscaleRuntime(
 
     private fun scheduleCoreReload(reason: String, tunRoutesChanged: Boolean = false) {
         if (stopping.get()) return
-        pendingTunRoutesChanged = pendingTunRoutesChanged || tunRoutesChanged
+        if (tunRoutesChanged) pendingTunRoutesChanged.set(true)
         coreReloadJob?.cancel()
         coreReloadJob = scope.launch(Dispatchers.IO) {
             delay(CORE_RELOAD_DEBOUNCE_MS)
             if (stopping.get()) return@launch
-            val routesChanged = pendingTunRoutesChanged
-            pendingTunRoutesChanged = false
+            val routesChanged = pendingTunRoutesChanged.getAndSet(false)
             try {
-                when (coreReloadAction(routesChanged, SettingsManager.isVpnMode())) {
+                if (!CoreServiceManager.isRunning()) {
+                    LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload skipped reason=$reason: core is not running")
+                    return@launch
+                }
+                when (coreReloadAction(routesChanged, SettingsManager.isVpnMode(), SettingsManager.isRootMode())) {
                     CoreReloadAction.RESTART_SERVICE -> {
                         LauncherManager.restartService(appContext)
                         LogUtil.i(AppConfig.TAG, "tailscale runtime core-restart reason=$reason")
@@ -481,5 +483,5 @@ internal enum class CoreReloadAction { RELOAD_IN_PLACE, RESTART_SERVICE }
 
 // The VPN interface only picks up subnet routes when it is established, so a changed route set
 // in VPN mode needs the full service restart; everything else reloads Xray in place.
-internal fun coreReloadAction(tunRoutesChanged: Boolean, vpnMode: Boolean): CoreReloadAction =
-    if (tunRoutesChanged && vpnMode) CoreReloadAction.RESTART_SERVICE else CoreReloadAction.RELOAD_IN_PLACE
+internal fun coreReloadAction(tunRoutesChanged: Boolean, vpnMode: Boolean, rootMode: Boolean): CoreReloadAction =
+    if (tunRoutesChanged && vpnMode && !rootMode) CoreReloadAction.RESTART_SERVICE else CoreReloadAction.RELOAD_IN_PLACE
