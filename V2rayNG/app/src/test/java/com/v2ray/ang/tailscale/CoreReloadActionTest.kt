@@ -40,4 +40,10 @@ class CoreReloadActionTest {
             coreReloadAction(tunRoutesChanged = false, vpnMode = false, rootMode = false),
         )
     }
+
+    @Test
+    fun startReloadsCoreOnlyWhenItsConfigLacksTailscale() {
+        assertEquals(true, needsCoreReloadOnStart(coreHasTailscale = false))
+        assertEquals(false, needsCoreReloadOnStart(coreHasTailscale = true))
+    }
 }

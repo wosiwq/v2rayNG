@@ -244,6 +244,19 @@ class TailscaleStatusParseTest {
     }
 
     @Test
+    fun routingDataWaitsForNetmapWhileStarting() {
+        val noState = TailscaleStatusParser.parseSnapshot("""{"backendState":"NoState"}""")
+        assertFalse(TailscaleStatusParser.hasRoutingData(noState))
+        val starting = TailscaleStatusParser.parseSnapshot("""{"backendState":"Starting"}""")
+        assertFalse(TailscaleStatusParser.hasRoutingData(starting))
+        assertTrue(TailscaleStatusParser.hasRoutingData(starting.copy(selfIpv4 = "100.64.0.12")))
+        val running = TailscaleStatusParser.parseSnapshot(runningJson)
+        assertTrue(TailscaleStatusParser.hasRoutingData(running))
+        val needsLogin = TailscaleStatusParser.parseSnapshot("""{"backendState":"NeedsLogin"}""")
+        assertTrue(TailscaleStatusParser.hasRoutingData(needsLogin))
+    }
+
+    @Test
     fun autoDomainsSkipOsHostnameBeforeLogin() {
         val notLoggedIn = TailscaleStatusParser.parseSnapshot("""{"backendState":"NeedsLogin","hostname":"localhost"}""")
         assertTrue(TailscaleStatusParser.extractAutoDomains(notLoggedIn).isEmpty())

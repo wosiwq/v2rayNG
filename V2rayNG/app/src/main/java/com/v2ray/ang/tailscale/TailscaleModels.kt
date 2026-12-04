@@ -182,6 +182,11 @@ object TailscaleStatusParser {
         return ExitNodeStatus.UNAVAILABLE
     }
 
+    /** False while the node is still starting without a netmap (NoState, or Starting before it has an address). */
+    fun hasRoutingData(snapshot: TailscaleBridgeSnapshot): Boolean =
+        mapPhase(snapshot.backendState, snapshot.errMessage) != Phase.STARTING ||
+            snapshot.selfIpv4.isNotBlank() || snapshot.selfIpv6.isNotBlank()
+
     fun extractAutoDomains(snapshot: TailscaleBridgeSnapshot): List<String> {
         val out = linkedSetOf<String>()
         val suffix = snapshot.magicDnsSuffix.trim('.').lowercase()

@@ -63,7 +63,7 @@ internal class TailscaleRuntime(
             if (bridge != null) return@withLock true
             stopping.set(false)
             val started = startLocked()
-            if (started) {
+            if (started && needsCoreReloadOnStart(CoreServiceManager.isTailscaleInCoreConfig())) {
                 scheduleCoreReload("start", tunRoutesChanged = true)
             }
             started
@@ -392,30 +392,37 @@ internal class TailscaleRuntime(
             TailscaleSettings.clearAuthKey()
         }
 
-        var routingChanged = false
+        // Keep the saved domains and routes until the node has a netmap; clearing them here only
+        // restarts the core twice on every start. Peer order is unstable, so compare as sets.
+        var domainsChanged = false
         var routesChanged = false
-        val autoDomains = TailscaleStatusParser.extractAutoDomains(snapshot)
-        val prevAutoDomains = TailscaleSettings.parseStringList(
-            MmkvManager.decodeSettingsString(TailscaleSettings.PREF_DOMAINS)
-        )
-        if (autoDomains != prevAutoDomains) {
-            TailscaleSettings.saveDomains(autoDomains)
-            routingChanged = true
-        }
+        if (TailscaleStatusParser.hasRoutingData(snapshot)) {
+            val autoDomains = TailscaleStatusParser.extractAutoDomains(snapshot)
+            val prevAutoDomains = TailscaleSettings.parseStringList(
+                MmkvManager.decodeSettingsString(TailscaleSettings.PREF_DOMAINS)
+            )
+            if (autoDomains.toSet() != prevAutoDomains.toSet()) {
+                TailscaleSettings.saveDomains(autoDomains)
+                domainsChanged = true
+            }
 
-        val acceptedRoutes = TailscaleStatusParser.extractAcceptedRoutes(
-            snapshot,
-            TailscaleSettings.isAcceptRoutes(),
-        )
-        if (acceptedRoutes != TailscaleSettings.getRoutes()) {
-            TailscaleSettings.saveRoutes(acceptedRoutes)
-            routingChanged = true
-            routesChanged = true
+            val acceptedRoutes = TailscaleStatusParser.extractAcceptedRoutes(
+                snapshot,
+                TailscaleSettings.isAcceptRoutes(),
+            )
+            if (acceptedRoutes.toSet() != TailscaleSettings.getRoutes().toSet()) {
+                TailscaleSettings.saveRoutes(acceptedRoutes)
+                routesChanged = true
+            }
         }
 
         publishState(uiState)
 
-        if (routingChanged) {
+        if (domainsChanged || routesChanged) {
+            LogUtil.i(
+                AppConfig.TAG,
+                "tailscale runtime routing-changed backend=${snapshot.backendState} domains=$domainsChanged routes=$routesChanged",
+            )
             scheduleCoreReload("netmap-routing", tunRoutesChanged = routesChanged)
         }
     }
@@ -501,5 +508,8 @@ internal enum class CoreReloadAction { RELOAD_IN_PLACE, RESTART_SERVICE }
 
 // The VPN interface only picks up subnet routes when it is established, so a changed route set
 // in VPN mode needs the full service restart; everything else reloads Xray in place.
+/** A core started with Tailscale enabled already has its outbound, DNS and tun routes; reloading would only restart the VPN. */
+internal fun needsCoreReloadOnStart(coreHasTailscale: Boolean): Boolean = !coreHasTailscale
+
 internal fun coreReloadAction(tunRoutesChanged: Boolean, vpnMode: Boolean, rootMode: Boolean): CoreReloadAction =
     if (tunRoutesChanged && vpnMode && !rootMode) CoreReloadAction.RESTART_SERVICE else CoreReloadAction.RELOAD_IN_PLACE

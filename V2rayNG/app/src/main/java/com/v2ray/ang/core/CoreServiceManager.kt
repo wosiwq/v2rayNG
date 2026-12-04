@@ -28,6 +28,8 @@ import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
 import com.v2ray.ang.service.NetworkMonitor
+import com.v2ray.ang.service.TailscaleService
+import com.v2ray.ang.tailscale.TailscaleSettings
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +62,10 @@ object CoreServiceManager {
     @Volatile
     private var isStopping = false
 
+    /** Whether the running core's config (and tun routes) were built with Tailscale enabled. */
+    @Volatile
+    private var coreHasTailscale = false
+
     private val reloadLock = Any()
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
@@ -81,6 +87,9 @@ object CoreServiceManager {
      * @return True if the service is running, false otherwise.
      */
     fun isRunning() = coreController.isRunning
+
+    /** True when the running core already routes through Tailscale, so starting the node needs no core reload. */
+    fun isTailscaleInCoreConfig(): Boolean = coreHasTailscale && isRunning()
 
     /**
      * Gets the name of the currently running server.
@@ -129,6 +138,8 @@ object CoreServiceManager {
         currentVpnInterface = vpnInterface
         launchCore(service, vpnInterface)
         startNetworkMonitor(service)
+        // The injected config sends tailnet traffic to the node's SOCKS port, so the node must run with the core.
+        TailscaleService.startIfEnabled(service)
     }
 
     @Throws(Exception::class)
@@ -137,6 +148,7 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
+        val tailscaleEnabled = TailscaleSettings.isEnabled()
         val result = CoreConfigManager.getV2rayConfig(service, guid)
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
@@ -164,6 +176,7 @@ object CoreServiceManager {
         if (!isRunning()) {
             error("Core failed to start")
         }
+        coreHasTailscale = tailscaleEnabled
 
         if (browserDialer != null) {
             browserDialer!!.stop()
