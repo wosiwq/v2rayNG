@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">裝置名稱</string>
     <string name="tailscale_hostname_summary">在 tailnet 中顯示的名稱，修改後自動重新連線</string>
     <string name="tailscale_hostname_auto">自動</string>
-    <string name="tailscale_hostname_hint">留空則依裝置型號自動產生</string>
+    <string name="tailscale_hostname_hint">留空則使用系統設定中的裝置名稱</string>
     <string name="tailscale_control_url">控制伺服器</string>
     <string name="tailscale_control_url_summary">修改後需要重新登入</string>
     <string name="tailscale_control_official">官方</string>

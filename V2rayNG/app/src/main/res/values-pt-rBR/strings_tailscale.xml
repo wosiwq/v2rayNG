@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">Nome do dispositivo</string>
     <string name="tailscale_hostname_summary">Nome exibido na tailnet; reconecta automaticamente após a alteração</string>
     <string name="tailscale_hostname_auto">Automático</string>
-    <string name="tailscale_hostname_hint">Deixe vazio para usar um nome baseado no modelo do dispositivo</string>
+    <string name="tailscale_hostname_hint">Deixe vazio para usar o nome do dispositivo definido nas configurações do sistema</string>
     <string name="tailscale_control_url">Servidor de controle</string>
     <string name="tailscale_control_url_summary">Alterar exige entrar novamente</string>
     <string name="tailscale_control_official">Oficial</string>

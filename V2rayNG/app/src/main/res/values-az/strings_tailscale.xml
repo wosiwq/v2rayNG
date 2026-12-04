@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">Cihaz adı</string>
     <string name="tailscale_hostname_summary">tailnet-də görünən ad; dəyişdikdən sonra avtomatik yenidən qoşulur</string>
     <string name="tailscale_hostname_auto">Avtomatik</string>
-    <string name="tailscale_hostname_hint">Cihaz modelinə əsaslanan ad üçün boş saxlayın</string>
+    <string name="tailscale_hostname_hint">Sistem ayarlarındakı cihaz adından istifadə etmək üçün boş saxlayın</string>
     <string name="tailscale_control_url">İdarəetmə serveri</string>
     <string name="tailscale_control_url_summary">Dəyişdikdən sonra yenidən daxil olmaq lazımdır</string>
     <string name="tailscale_control_official">Rəsmi</string>

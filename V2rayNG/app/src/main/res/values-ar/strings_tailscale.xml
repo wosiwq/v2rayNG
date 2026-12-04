@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">اسم الجهاز</string>
     <string name="tailscale_hostname_summary">الاسم الظاهر في tailnet؛ يُعاد الاتصال تلقائيًا بعد التغيير</string>
     <string name="tailscale_hostname_auto">تلقائي</string>
-    <string name="tailscale_hostname_hint">اتركه فارغًا لاستخدام اسم مبني على طراز الجهاز</string>
+    <string name="tailscale_hostname_hint">اتركه فارغًا لاستخدام اسم الجهاز من إعدادات النظام</string>
     <string name="tailscale_control_url">خادم التحكم</string>
     <string name="tailscale_control_url_summary">يتطلب تغييره تسجيل الدخول مجددًا</string>
     <string name="tailscale_control_official">رسمي</string>

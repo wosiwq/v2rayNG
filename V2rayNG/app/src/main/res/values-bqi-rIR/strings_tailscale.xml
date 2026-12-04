@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">ناو دسگا</string>
     <string name="tailscale_hostname_summary">ناوی ک من tailnet نشووݩ داڌه ابۊ؛ بئڌ آلشت خوڌ وه خوڌ دووارته منپیز ابۊ</string>
     <string name="tailscale_hostname_auto">خوڌکار</string>
-    <string name="tailscale_hostname_hint">سی ناو ز مدل دسگا، خالی بلین</string>
+    <string name="tailscale_hostname_hint">سی ناو دسگا ز تنظیمات سیستم، خالی بلین</string>
     <string name="tailscale_control_url">سرور کونتورول</string>
     <string name="tailscale_control_url_summary">بئڌ آلشت دووارته باید وارد وابین</string>
     <string name="tailscale_control_official">رسمی</string>

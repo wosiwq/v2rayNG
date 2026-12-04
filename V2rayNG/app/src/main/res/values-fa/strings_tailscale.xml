@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">نام دستگاه</string>
     <string name="tailscale_hostname_summary">نامی که در tailnet نمایش داده می‌شود؛ پس از تغییر خودکار دوباره وصل می‌شود</string>
     <string name="tailscale_hostname_auto">خودکار</string>
-    <string name="tailscale_hostname_hint">برای نام بر اساس مدل دستگاه خالی بگذارید</string>
+    <string name="tailscale_hostname_hint">برای استفاده از نام دستگاه در تنظیمات سیستم خالی بگذارید</string>
     <string name="tailscale_control_url">سرور کنترل</string>
     <string name="tailscale_control_url_summary">پس از تغییر باید دوباره وارد شوید</string>
     <string name="tailscale_control_official">رسمی</string>

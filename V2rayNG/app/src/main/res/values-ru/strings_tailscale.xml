@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">Имя устройства</string>
     <string name="tailscale_hostname_summary">Имя в tailnet; после изменения подключение перезапустится автоматически</string>
     <string name="tailscale_hostname_auto">Автоматически</string>
-    <string name="tailscale_hostname_hint">Оставьте пустым, чтобы использовать имя по модели устройства</string>
+    <string name="tailscale_hostname_hint">Оставьте пустым, чтобы использовать имя устройства из настроек системы</string>
     <string name="tailscale_control_url">Сервер управления</string>
     <string name="tailscale_control_url_summary">После изменения потребуется войти снова</string>
     <string name="tailscale_control_official">Официальный</string>

@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">Tên thiết bị</string>
     <string name="tailscale_hostname_summary">Tên hiển thị trong tailnet; tự kết nối lại sau khi đổi</string>
     <string name="tailscale_hostname_auto">Tự động</string>
-    <string name="tailscale_hostname_hint">Để trống để dùng tên theo kiểu máy</string>
+    <string name="tailscale_hostname_hint">Để trống để dùng tên thiết bị trong cài đặt hệ thống</string>
     <string name="tailscale_control_url">Máy chủ điều khiển</string>
     <string name="tailscale_control_url_summary">Cần đăng nhập lại sau khi đổi</string>
     <string name="tailscale_control_official">Chính thức</string>

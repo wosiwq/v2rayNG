@@ -65,7 +65,7 @@
     <string name="tailscale_hostname">ডিভাইসের নাম</string>
     <string name="tailscale_hostname_summary">tailnet-এ দেখানো নাম; পরিবর্তনের পর নিজে থেকে আবার সংযুক্ত হবে</string>
     <string name="tailscale_hostname_auto">স্বয়ংক্রিয়</string>
-    <string name="tailscale_hostname_hint">ডিভাইস মডেল থেকে নাম নিতে খালি রাখুন</string>
+    <string name="tailscale_hostname_hint">সিস্টেম সেটিংসের ডিভাইসের নাম ব্যবহার করতে খালি রাখুন</string>
     <string name="tailscale_control_url">কন্ট্রোল সার্ভার</string>
     <string name="tailscale_control_url_summary">পরিবর্তন করলে আবার সাইন ইন করতে হবে</string>
     <string name="tailscale_control_official">অফিসিয়াল</string>

@@ -78,7 +78,7 @@
     <string name="tailscale_hostname">Device name</string>
     <string name="tailscale_hostname_summary">Name shown in the tailnet; reconnects automatically after a change</string>
     <string name="tailscale_hostname_auto">Automatic</string>
-    <string name="tailscale_hostname_hint">Leave empty to use a name based on the device model</string>
+    <string name="tailscale_hostname_hint">Leave empty to use the device name from system settings</string>
     <string name="tailscale_control_url">Control server</string>
     <string name="tailscale_control_url_summary">Changing it requires signing in again</string>
     <string name="tailscale_control_official">Official</string>
