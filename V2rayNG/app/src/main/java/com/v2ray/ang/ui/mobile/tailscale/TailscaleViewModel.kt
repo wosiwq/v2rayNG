@@ -33,6 +33,7 @@ import java.util.UUID
 
 data class TailscaleSettingsUi(
     val hostname: String = "",
+    val effectiveHostname: String = "",
     val controlUrl: String = "",
     val authKeySet: Boolean = false,
     val acceptRoutes: Boolean = true,
@@ -339,6 +340,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun readSettings() = TailscaleSettingsUi(
         hostname = TailscaleSettings.getHostname(),
+        effectiveHostname = TailscaleSettings.effectiveHostname(app),
         controlUrl = TailscaleSettings.getControlUrl(),
         authKeySet = TailscaleSettings.getAuthKey().isNotEmpty(),
         acceptRoutes = TailscaleSettings.isAcceptRoutes(),

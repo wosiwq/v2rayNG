@@ -1,5 +1,8 @@
 package com.v2ray.ang.tailscale
 
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import com.google.gson.JsonParser
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.JsonUtil
@@ -42,6 +45,34 @@ object TailscaleSettings {
     fun isEnabled(): Boolean = MmkvManager.decodeSettingsBool(PREF_ENABLED, false)
 
     fun getHostname(): String = MmkvManager.decodeSettingsString(PREF_HOSTNAME).orEmpty()
+
+    fun effectiveHostname(context: Context): String {
+        val deviceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+        } else {
+            null
+        }
+        return effectiveHostname(getHostname(), deviceName, Build.MODEL)
+    }
+
+    internal fun effectiveHostname(manualHostname: String, deviceName: String?, model: String): String =
+        sequenceOf(manualHostname, deviceName.orEmpty(), model)
+            .map(::sanitizeHostname)
+            .firstOrNull { it.isNotEmpty() }
+            ?: "android"
+
+    internal fun sanitizeHostname(hostname: String): String {
+        val sanitized = buildString {
+            for (character in hostname.trim()) {
+                when {
+                    character in 'a'..'z' || character in 'A'..'Z' || character in '0'..'9' || character == '-' ->
+                        append(character)
+                    character == ' ' || character == '_' || character == '.' -> append('-')
+                }
+            }
+        }.trim('-')
+        return sanitized.take(63)
+    }
 
     fun getAuthKey(): String = MmkvManager.decodeSettingsString(PREF_AUTH_KEY).orEmpty()
 

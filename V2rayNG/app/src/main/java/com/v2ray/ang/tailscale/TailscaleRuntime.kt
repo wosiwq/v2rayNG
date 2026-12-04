@@ -1,7 +1,6 @@
 package com.v2ray.ang.tailscale
 
 import android.content.Context
-import android.os.Build
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.core.LauncherManager
@@ -383,7 +382,7 @@ internal class TailscaleRuntime(
         val uiState = TailscaleStatusParser.toUiState(
             snapshot = snapshot,
             desiredExitNodeId = desiredExit,
-            fallbackHostname = appliedSettings?.hostname ?: defaultHostname(),
+            fallbackHostname = appliedSettings?.hostname ?: TailscaleSettings.effectiveHostname(appContext),
             fallbackVersion = runCatching { b.version() }.getOrDefault(""),
         )
 
@@ -485,7 +484,7 @@ internal class TailscaleRuntime(
     }
 
     private fun readSettings(): AppliedTailscaleSettings = AppliedTailscaleSettings(
-        hostname = TailscaleSettings.getHostname().ifBlank { defaultHostname() },
+        hostname = TailscaleSettings.effectiveHostname(appContext),
         controlUrl = TailscaleSettings.getControlUrl().trim(),
         socksPort = TailscaleSettings.getSocksPort(),
         dnsPort = TailscaleSettings.getDnsPort(),
@@ -493,8 +492,6 @@ internal class TailscaleRuntime(
         exitNodeId = TailscaleSettings.getExitNode().trim(),
         extraDomains = TailscaleSettings.getExtraDomains(),
     )
-
-    private fun defaultHostname(): String = Build.MODEL.ifBlank { "android" }
 
     private fun stateDir(): String =
         File(appContext.filesDir, "tailscale").apply { mkdirs() }.absolutePath

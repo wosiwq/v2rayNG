@@ -63,6 +63,27 @@ class TailscaleSettingsTest {
     }
 
     @Test
+    fun sanitizeHostnameMatchesGoRules() {
+        assertEquals("sdk-gphone64-arm64", TailscaleSettings.sanitizeHostname("sdk_gphone64.arm64"))
+        assertEquals("Pixel-9-Pro", TailscaleSettings.sanitizeHostname("Pixel 9 Pro"))
+        assertEquals("", TailscaleSettings.sanitizeHostname("张三的手机"))
+        assertEquals("a".repeat(63), TailscaleSettings.sanitizeHostname("a".repeat(70)))
+    }
+
+    @Test
+    fun effectiveHostnameFallsBackAfterEmptySanitizedCandidates() {
+        assertEquals(
+            "Pixel-9-Pro",
+            TailscaleSettings.effectiveHostname("张三的手机", "Pixel 9 Pro", "sdk_gphone64_arm64"),
+        )
+        assertEquals(
+            "sdk-gphone64-arm64",
+            TailscaleSettings.effectiveHostname("", "中文设备", "sdk_gphone64_arm64"),
+        )
+        assertEquals("android", TailscaleSettings.effectiveHostname("中文", "设备", ""))
+    }
+
+    @Test
     fun writeFunctionsPersistThroughTailscaleSettings() {
         TailscaleSettings.setEnabled(true)
         TailscaleSettings.setHostname("  phone  ")

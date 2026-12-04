@@ -159,14 +159,14 @@ fun TailscaleScreen(
             when (phase) {
                 ScreenPhase.OFF -> offContent(
                     controlUrl = state.settings.controlUrl,
-                    hostname = state.settings.hostname,
+                    hostname = state.settings.effectiveHostname,
                     onControl = { dialog = TailscaleDialog.CONTROL_URL },
                     onHostname = { dialog = TailscaleDialog.HOSTNAME },
                 )
 
                 ScreenPhase.NEEDS_LOGIN -> needsLoginContent(
                     controlUrl = state.settings.controlUrl,
-                    hostname = state.settings.hostname.ifBlank { state.daemon?.hostname.orEmpty() },
+                    hostname = state.settings.effectiveHostname,
                     onControl = { dialog = TailscaleDialog.CONTROL_URL },
                     onHostname = { dialog = TailscaleDialog.HOSTNAME },
                 )
@@ -331,7 +331,7 @@ private fun StatusCard(
 ) {
     val phase = state.phase
     val daemon = state.daemon
-    val hostname = daemon?.hostname.orEmpty().ifBlank { state.settings.hostname }
+    val hostname = daemon?.hostname.orEmpty().ifBlank { state.settings.effectiveHostname }
     val (dotColor, title) = when (phase) {
         ScreenPhase.OFF -> MaterialTheme.colorScheme.outline to stringResource(R.string.tailscale_phase_off)
         ScreenPhase.STARTING -> tailscaleWarningColor() to stringResource(R.string.tailscale_phase_starting)
@@ -771,8 +771,7 @@ private fun LazyListScope.advancedContent(
             TailscaleItem(
                 title = stringResource(R.string.tailscale_hostname),
                 summary = stringResource(R.string.tailscale_hostname_summary),
-                value = settings.hostname.ifBlank { state.daemon?.hostname.orEmpty() }
-                    .ifBlank { stringResource(R.string.tailscale_hostname_auto) },
+                value = settings.effectiveHostname,
                 onClick = { onDialog(TailscaleDialog.HOSTNAME) }
             )
             TailscaleItem(
