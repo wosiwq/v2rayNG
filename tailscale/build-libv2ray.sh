@@ -45,7 +45,7 @@ go build -tags "$TS_TAGS" ./ ./tsbridge
 gomobile init
 mkdir -p "$(dirname "$OUT")"
 gomobile bind -v -tags "$TS_TAGS" -target "$TARGET" -androidapi 24 -trimpath \
-  -ldflags='-s -w -buildid= -checklinkname=0' \
+  -ldflags="-s -w -buildid= -checklinkname=0 -X tailscale.com/version.shortStamp=${TS_VERSION#v} -X tailscale.com/version.longStamp=${TS_VERSION#v}" \
   -o "$OUT" ./ ./tsbridge
 
 echo "Xray: $(git -C "$ROOT/AndroidLibXrayLite" describe --tags --always 2>/dev/null || echo unknown)"

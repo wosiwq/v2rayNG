@@ -188,7 +188,9 @@ object TailscaleStatusParser {
         if (suffix.isNotEmpty()) {
             out += "domain:$suffix"
         }
-        snapshot.hostname.trim().takeIf { isValidDnsLabel(it) }?.let {
+        // Before login Self.HostName is the OS hostname ("localhost" on Android), not a tailnet name.
+        val registered = snapshot.selfIpv4.isNotBlank() || snapshot.selfIpv6.isNotBlank()
+        snapshot.hostname.trim().takeIf { registered && isValidDnsLabel(it) }?.let {
             out += "full:${it.lowercase()}"
         }
         snapshot.peers.forEach { peer ->

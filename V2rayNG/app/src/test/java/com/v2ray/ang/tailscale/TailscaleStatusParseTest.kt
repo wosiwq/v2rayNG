@@ -217,6 +217,14 @@ class TailscaleStatusParseTest {
     }
 
     @Test
+    fun autoDomainsSkipOsHostnameBeforeLogin() {
+        val notLoggedIn = TailscaleStatusParser.parseSnapshot("""{"backendState":"NeedsLogin","hostname":"localhost"}""")
+        assertTrue(TailscaleStatusParser.extractAutoDomains(notLoggedIn).isEmpty())
+        val running = TailscaleStatusParser.parseSnapshot(runningJson)
+        assertTrue("full:phone" in TailscaleStatusParser.extractAutoDomains(running))
+    }
+
+    @Test
     fun hostnameBeforeLoginUsesConfiguredName() {
         val snap = TailscaleStatusParser.parseSnapshot("""{"backendState":"NeedsLogin","hostname":"localhost"}""")
         assertEquals("Pixel 9", TailscaleStatusParser.toUiState(snap, "", fallbackHostname = "Pixel 9").hostname)
