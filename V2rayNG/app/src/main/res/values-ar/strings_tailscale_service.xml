@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">فتح</string>
+    <string name="tailscale_svc_starting">جارٍ البدء…</string>
+    <string name="tailscale_svc_running">متصل · %1$s</string>
+    <string name="tailscale_svc_needs_login">لم يتم تسجيل الدخول — اضغط لتسجيل الدخول</string>
+    <string name="tailscale_svc_needs_machine_auth">بانتظار الموافقة على الجهاز</string>
+    <string name="tailscale_svc_exit_unavailable">عقدة الخروج غير متاحة — تم إيقاف الإنترنت مؤقتًا</string>
+    <string name="tailscale_svc_stopping">جارٍ الإيقاف…</string>
+    <string name="tailscale_svc_stopped">تم إيقاف Tailscale</string>
+    <string name="tailscale_svc_error">خطأ في Tailscale: %1$s</string>
+    <string name="tailscale_svc_port_in_use">المنفذ المحلي قيد الاستخدام بالفعل</string>
+    <string name="tailscale_svc_not_running">Tailscale لا يعمل</string>
+</resources>

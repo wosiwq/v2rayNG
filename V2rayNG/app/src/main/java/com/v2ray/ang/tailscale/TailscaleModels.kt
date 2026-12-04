@@ -3,148 +3,257 @@ package com.v2ray.ang.tailscale
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
-/** Localized labels for backend states. */
-enum class TailscaleState { RUNNING, NEEDS_LOGIN, NEEDS_MACHINE_AUTH, STARTING, STOPPED, UNKNOWN }
-
-data class TailscalePeer(
-    val id: String,
-    val hostName: String,
-    val dnsName: String,
-    val os: String,
-    val ips: List<String>,
-    val online: Boolean,
-    val active: Boolean,
-    val exitNode: Boolean,
-    val exitNodeOption: Boolean,
-    val rxBytes: Long,
-    val txBytes: Long,
-    val relay: String,
-    val lastSeen: String,
-    val expired: Boolean,
-    val loginName: String,
-)
-
-/** Parsed tailscale status. */
-data class TailscaleStatus(
+/** Decoded snapshot pushed from Go's WatchIPNBus callback. */
+data class TailscaleBridgeSnapshot(
     val backendState: String,
     val authUrl: String,
-    val tailscaleIps: List<String>,
+    val errMessage: String,
+    val loginFinished: Boolean,
+    val hostname: String,
+    val account: String,
+    val tailnet: String,
+    val selfIpv4: String,
+    val selfIpv6: String,
     val magicDnsSuffix: String,
-    val hostName: String,
-    val dnsName: String,
-    val loginName: String,
-    val displayName: String,
-    val profilePicUrl: String,
-    val health: List<String>,
-    val peers: List<TailscalePeer>,
     val exitNodeId: String,
-    val exitNodeName: String,
+    val exitNodeOnline: Boolean,
+    val health: List<String>,
     val subnetRoutes: List<String>,
-) {
-    val isRunning: Boolean get() = backendState == "Running"
-    val needsLogin: Boolean get() = backendState == "NeedsLogin" || backendState == "NeedsMachineAuth"
-    val isStopped: Boolean get() = backendState == "Stopped" || backendState == "NoState"
+    val version: String,
+    val peers: List<TailscalePeerUi>,
+)
 
-    fun stateLabel(): TailscaleState = when (backendState) {
-        "Running" -> TailscaleState.RUNNING
-        "NeedsLogin" -> TailscaleState.NEEDS_LOGIN
-        "NeedsMachineAuth" -> TailscaleState.NEEDS_MACHINE_AUTH
-        "Starting" -> TailscaleState.STARTING
-        "Stopped", "NoState" -> TailscaleState.STOPPED
-        else -> TailscaleState.UNKNOWN
+/** Daemon-side snapshot of Tailscale settings currently applied to the bridge. */
+data class AppliedTailscaleSettings(
+    val hostname: String,
+    val controlUrl: String,
+    val socksPort: Int,
+    val dnsPort: Int,
+    val acceptRoutes: Boolean,
+    val exitNodeId: String,
+    val extraDomains: List<String>,
+)
+
+/** Actions computed when APPLY_SETTINGS compares old vs new settings. */
+data class SettingsDiff(
+    val restartBridge: Boolean,
+    val updateHostname: Boolean,
+    val rebindSocks: Boolean,
+    val rebindDns: Boolean,
+    val updateAcceptRoutes: Boolean,
+    val updateExitNode: Boolean,
+    val reloadCore: Boolean,
+)
+
+object TailscaleStatusParser {
+    private const val PORT_IN_USE_PREFIX = "port_in_use:"
+
+    private fun JsonObject.str(key: String): String =
+        get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+
+    private fun JsonObject.bool(key: String): Boolean =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
+
+    private fun JsonObject.long(key: String): Long =
+        get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong ?: 0L
+
+    private fun JsonObject.strings(key: String): List<String> =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            ?: emptyList()
+
+    fun parseSnapshot(json: String): TailscaleBridgeSnapshot {
+        val root = JsonParser.parseString(json).asJsonObject
+        val peers = mutableListOf<TailscalePeerUi>()
+        root.get("peers")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { elem ->
+            if (!elem.isJsonObject) return@forEach
+            val o = elem.asJsonObject
+            val id = o.str("id")
+            if (id.isBlank()) return@forEach
+            peers += TailscalePeerUi(
+                id = id,
+                name = o.str("name"),
+                dnsName = o.str("dnsName").trimEnd('.'),
+                os = o.str("os"),
+                ipv4 = o.str("ipv4"),
+                ipv6 = o.str("ipv6"),
+                online = o.bool("online"),
+                lastSeenMs = o.long("lastSeenMs"),
+                exitNodeCapable = o.bool("exitNodeCapable"),
+                subnetRoutes = o.strings("subnetRoutes").filter { isNonDefaultCidr(it) }.distinct().sorted(),
+                connection = o.str("connection"),
+                clientVersion = o.str("clientVersion"),
+            )
+        }
+        val sortedPeers = peers.sortedWith(
+            compareByDescending<TailscalePeerUi> { it.online }
+                .thenBy { it.name.lowercase() }
+                .thenBy { it.id }
+        )
+
+        return TailscaleBridgeSnapshot(
+            backendState = root.str("backendState").ifBlank { "Stopped" },
+            authUrl = root.str("authUrl"),
+            errMessage = root.str("errMessage"),
+            loginFinished = root.bool("loginFinished"),
+            hostname = root.str("hostname"),
+            account = root.str("account"),
+            tailnet = root.str("tailnet"),
+            selfIpv4 = root.str("selfIpv4"),
+            selfIpv6 = root.str("selfIpv6"),
+            magicDnsSuffix = root.str("magicDnsSuffix").trim('.'),
+            exitNodeId = root.str("exitNodeId"),
+            exitNodeOnline = root.bool("exitNodeOnline"),
+            health = root.strings("health"),
+            subnetRoutes = root.strings("subnetRoutes").filter { isNonDefaultCidr(it) }.distinct().sorted(),
+            version = root.str("version"),
+            peers = sortedPeers,
+        )
     }
 
-    companion object {
-        private fun JsonObject.str(key: String): String =
-            get(key)?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-
-        private fun JsonObject.bool(key: String): Boolean =
-            get(key)?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-
-        private fun JsonObject.long(key: String): Long =
-            get(key)?.takeIf { !it.isJsonNull }?.asLong ?: 0L
-
-        private fun JsonObject.strings(key: String): List<String> =
-            get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.mapNotNull { it.takeIf { e -> !e.isJsonNull }?.asString } ?: emptyList()
-
-        private fun JsonObject.obj(key: String): JsonObject? =
-            get(key)?.takeIf { it.isJsonObject }?.asJsonObject
-
-        private fun peerFrom(id: String, o: JsonObject, users: Map<String, JsonObject>): TailscalePeer {
-            val userId = o.long("UserID")
-            val user = users[userId.toString()]
-            return TailscalePeer(
-                id = o.str("ID").ifBlank { id },
-                hostName = o.str("HostName"),
-                dnsName = o.str("DNSName").trimEnd('.'),
-                os = o.str("OS"),
-                ips = o.strings("TailscaleIPs"),
-                online = o.bool("Online"),
-                active = o.bool("Active"),
-                exitNode = o.bool("ExitNode"),
-                exitNodeOption = o.bool("ExitNodeOption"),
-                rxBytes = o.long("RxBytes"),
-                txBytes = o.long("TxBytes"),
-                relay = o.str("Relay"),
-                lastSeen = o.str("LastSeen"),
-                expired = o.bool("Expired"),
-                loginName = user?.str("LoginName").orEmpty(),
-            )
+    fun toUiState(
+        snapshot: TailscaleBridgeSnapshot,
+        desiredExitNodeId: String,
+        fallbackHostname: String = "",
+        fallbackVersion: String = "",
+    ): TailscaleUiState {
+        val phase = mapPhase(snapshot.backendState, snapshot.errMessage)
+        val effectiveExitId = desiredExitNodeId.trim()
+        val exitStatus = resolveExitNodeStatus(
+            phase = phase,
+            desiredExitNodeId = effectiveExitId,
+            reportedExitNodeId = snapshot.exitNodeId,
+            reportedExitNodeOnline = snapshot.exitNodeOnline,
+        )
+        val errorCode = if (snapshot.errMessage.isNotBlank()) {
+            classifyErrorMessage(snapshot.errMessage, duringLogin = phase == Phase.NEEDS_LOGIN)
+        } else {
+            ErrorCode.NONE
         }
-
-        fun parse(json: String): TailscaleStatus {
-            val root = JsonParser.parseString(json).asJsonObject
-            val users = mutableMapOf<String, JsonObject>()
-            root.obj("User")?.entrySet()?.forEach { (key, value) ->
-                if (value.isJsonObject) users[key] = value.asJsonObject
-            }
-            val self = root.obj("Self")
-            val userId = self?.long("UserID") ?: 0L
-            val user = users[userId.toString()]
-
-            val peers = mutableListOf<TailscalePeer>()
-            val subnetRoutes = linkedSetOf<String>()
-            root.obj("Peer")?.entrySet()?.forEach { (key, value) ->
-                if (value.isJsonObject) {
-                    val peer = value.asJsonObject
-                    peers += peerFrom(key, peer, users)
-                    val primaryRoutes = peer.strings("PrimaryRoutes")
-                    if (primaryRoutes.isNotEmpty()) {
-                        subnetRoutes += primaryRoutes
-                    } else {
-                        val peerIps = peer.strings("TailscaleIPs").map { "$it/32" } +
-                            peer.strings("TailscaleIPs").map { "$it/128" }
-                        subnetRoutes += peer.strings("AllowedIPs").filter { route ->
-                            route !in peerIps && route !in listOf("0.0.0.0/0", "::/0")
-                        }
-                    }
-                }
-            }
-            subnetRoutes += root.strings("PrimaryRoutes")
-            val exitNodeId = root.obj("ExitNodeStatus")?.str("ID").orEmpty()
-            val exitNodeName = peers.firstOrNull { it.exitNode }?.hostName.orEmpty()
-
-            return TailscaleStatus(
-                backendState = root.str("BackendState").ifBlank { "Stopped" },
-                authUrl = root.str("AuthURL"),
-                tailscaleIps = root.strings("TailscaleIPs"),
-                magicDnsSuffix = root.obj("CurrentTailnet")?.str("MagicDNSSuffix")
-                    ?: root.str("MagicDNSSuffix"),
-                hostName = self?.str("HostName").orEmpty(),
-                dnsName = self?.str("DNSName").orEmpty().trimEnd('.'),
-                loginName = user?.str("LoginName").orEmpty(),
-                displayName = user?.str("DisplayName").orEmpty(),
-                profilePicUrl = user?.str("ProfilePicURL").orEmpty(),
-                health = root.strings("Health"),
-                peers = peers.sortedWith(
-                    compareByDescending<TailscalePeer> { it.online }
-                        .thenBy { it.hostName.lowercase() }
-                ),
-                exitNodeId = exitNodeId,
-                exitNodeName = exitNodeName,
-                subnetRoutes = subnetRoutes.filter { it.contains('/') }.sorted(),
-            )
+        val safeDetail = if (snapshot.errMessage.isNotBlank()) {
+            TailscaleIpc.redactLogs(snapshot.errMessage)
+        } else {
+            ""
         }
+        return TailscaleUiState(
+            phase = phase,
+            error = errorCode,
+            errorDetail = safeDetail,
+            authUrl = snapshot.authUrl.takeIf { it.isNotBlank() && phase != Phase.RUNNING },
+            hostname = snapshot.hostname.ifBlank { fallbackHostname },
+            account = snapshot.account,
+            tailnet = snapshot.tailnet,
+            selfIpv4 = snapshot.selfIpv4,
+            selfIpv6 = snapshot.selfIpv6,
+            magicDnsSuffix = snapshot.magicDnsSuffix,
+            exitNodeId = effectiveExitId,
+            exitNodeStatus = exitStatus,
+            peers = snapshot.peers,
+            version = snapshot.version.ifBlank { fallbackVersion },
+        )
+    }
+
+    fun mapPhase(backendState: String, errMessage: String = ""): Phase = when (backendState) {
+        "Running" -> Phase.RUNNING
+        "NeedsLogin" -> Phase.NEEDS_LOGIN
+        "NeedsMachineAuth" -> Phase.NEEDS_MACHINE_AUTH
+        "Starting", "NoState" -> Phase.STARTING
+        "Stopped" -> if (errMessage.isNotBlank()) Phase.ERROR else Phase.OFF
+        else -> Phase.STARTING
+    }
+
+    fun resolveExitNodeStatus(
+        phase: Phase,
+        desiredExitNodeId: String,
+        reportedExitNodeId: String,
+        reportedExitNodeOnline: Boolean,
+    ): ExitNodeStatus {
+        if (desiredExitNodeId.isBlank()) return ExitNodeStatus.NONE
+        if (phase == Phase.RUNNING && reportedExitNodeId == desiredExitNodeId && reportedExitNodeOnline) {
+            return ExitNodeStatus.ONLINE
+        }
+        return ExitNodeStatus.UNAVAILABLE
+    }
+
+    fun extractAutoDomains(snapshot: TailscaleBridgeSnapshot): List<String> {
+        val out = linkedSetOf<String>()
+        val suffix = snapshot.magicDnsSuffix.trim('.').lowercase()
+        if (suffix.isNotEmpty()) {
+            out += "domain:$suffix"
+        }
+        snapshot.hostname.trim().takeIf { isValidDnsLabel(it) }?.let {
+            out += "full:${it.lowercase()}"
+        }
+        snapshot.peers.forEach { peer ->
+            val dnsName = peer.dnsName.trim('.').lowercase()
+            val coveredBySuffix = suffix.isNotEmpty() && (dnsName == suffix || dnsName.endsWith(".$suffix"))
+            if (dnsName.isNotEmpty() && !coveredBySuffix) {
+                out += "full:$dnsName"
+            }
+            peer.name.trim().takeIf { isValidDnsLabel(it) }?.let {
+                out += "full:${it.lowercase()}"
+            }
+        }
+        return out.toList()
+    }
+
+    fun extractAcceptedRoutes(snapshot: TailscaleBridgeSnapshot, acceptRoutes: Boolean): List<String> {
+        if (!acceptRoutes) return emptyList()
+        val routes = linkedSetOf<String>()
+        snapshot.peers.forEach { peer ->
+            peer.subnetRoutes.filter { isNonDefaultCidr(it) }.forEach { routes += it }
+        }
+        snapshot.subnetRoutes.filter { isNonDefaultCidr(it) }.forEach { routes += it }
+        return routes.sorted()
+    }
+
+    fun classifyError(error: Throwable, duringLogin: Boolean = false): ErrorCode =
+        classifyErrorMessage(error.message.orEmpty(), duringLogin)
+
+    fun classifyErrorMessage(message: String, duringLogin: Boolean = false): ErrorCode {
+        val lower = message.lowercase()
+        return when {
+            lower.contains(PORT_IN_USE_PREFIX) || lower.contains("address already in use") -> ErrorCode.PORT_IN_USE
+            duringLogin -> ErrorCode.LOGIN_FAILED
+            lower.contains("no such host") ||
+                lower.contains("control") && (lower.contains("unreachable") || lower.contains("timeout") || lower.contains("refused")) ||
+                lower.contains("connection refused") -> ErrorCode.CONTROL_UNREACHABLE
+            else -> ErrorCode.START_FAILED
+        }
+    }
+
+    fun diffSettings(old: AppliedTailscaleSettings, new: AppliedTailscaleSettings): SettingsDiff {
+        val restartBridge = old.controlUrl != new.controlUrl
+        val updateHostname = !restartBridge && old.hostname != new.hostname
+        val rebindSocks = !restartBridge && old.socksPort != new.socksPort
+        val rebindDns = !restartBridge && old.dnsPort != new.dnsPort
+        val updateAcceptRoutes = !restartBridge && old.acceptRoutes != new.acceptRoutes
+        val updateExitNode = !restartBridge && old.exitNodeId != new.exitNodeId
+        val reloadCore = restartBridge ||
+            old.socksPort != new.socksPort ||
+            old.dnsPort != new.dnsPort ||
+            old.acceptRoutes != new.acceptRoutes ||
+            (old.exitNodeId.isNotEmpty() != new.exitNodeId.isNotEmpty()) ||
+            old.extraDomains != new.extraDomains
+        return SettingsDiff(
+            restartBridge = restartBridge,
+            updateHostname = updateHostname,
+            rebindSocks = rebindSocks,
+            rebindDns = rebindDns,
+            updateAcceptRoutes = updateAcceptRoutes,
+            updateExitNode = updateExitNode,
+            reloadCore = reloadCore,
+        )
+    }
+
+    private fun isNonDefaultCidr(cidr: String): Boolean {
+        val trimmed = cidr.trim()
+        if (!trimmed.contains('/')) return false
+        return trimmed != "0.0.0.0/0" && trimmed != "::/0"
+    }
+
+    private fun isValidDnsLabel(name: String): Boolean {
+        if (name.isEmpty() || name.length > 63 || name.contains('.')) return false
+        return name.all { it.isLetterOrDigit() || it == '-' }
     }
 }

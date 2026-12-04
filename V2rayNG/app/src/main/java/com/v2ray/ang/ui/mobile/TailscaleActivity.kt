@@ -22,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -33,11 +32,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,15 +48,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
-import com.v2ray.ang.AppConfig
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
+import com.v2ray.ang.tailscale.ErrorCode
+import com.v2ray.ang.tailscale.Phase
+import com.v2ray.ang.tailscale.TailscaleIpc
+import com.v2ray.ang.tailscale.TailscaleIpc.Command
+import com.v2ray.ang.tailscale.TailscalePeerUi
 import com.v2ray.ang.tailscale.TailscaleSettings
-import com.v2ray.ang.service.TailscaleService
-import com.v2ray.ang.tailscale.TailscaleManager
-import com.v2ray.ang.tailscale.TailscalePeer
-import com.v2ray.ang.tailscale.TailscaleStatus
-import com.v2ray.ang.tailscale.TailscaleState
+import com.v2ray.ang.tailscale.TailscaleUiState
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.ItemDivider
@@ -69,11 +68,7 @@ import com.v2ray.ang.ui.mobile.compose.SettingsMenuItem
 import com.v2ray.ang.ui.mobile.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.mobile.compose.verticalScrollbar
 import com.v2ray.ang.util.Utils
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.Locale
+import java.util.UUID
 
 class TailscaleActivity : BaseComponentActivity() {
     @Composable
@@ -82,9 +77,9 @@ class TailscaleActivity : BaseComponentActivity() {
     }
 }
 
-private fun statusColor(state: String): Color = when (state) {
-    "Running" -> Color(0xFF2E7D32)
-    "NeedsLogin", "NeedsMachineAuth", "Starting" -> Color(0xFFEF6C00)
+private fun phaseColor(phase: Phase): Color = when (phase) {
+    Phase.RUNNING -> Color(0xFF2E7D32)
+    Phase.NEEDS_LOGIN, Phase.NEEDS_MACHINE_AUTH, Phase.STARTING -> Color(0xFFEF6C00)
     else -> Color(0xFF757575)
 }
 
@@ -92,68 +87,52 @@ private fun statusColor(state: String): Color = when (state) {
 @Composable
 fun TailscaleScreen(onBackClick: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf(TailscaleSettings.isEnabled()) }
-    var status by remember { mutableStateOf<TailscaleStatus?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var state by remember { mutableStateOf<TailscaleUiState?>(null) }
     var showLogout by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var logs by remember { mutableStateOf("") }
-    var selectedPeer by remember { mutableStateOf<TailscalePeer?>(null) }
+    var selectedPeer by remember { mutableStateOf<TailscalePeerUi?>(null) }
     var pingResult by remember { mutableStateOf<String?>(null) }
+    var pendingPingId by remember { mutableStateOf<String?>(null) }
+    var pendingLogsId by remember { mutableStateOf<String?>(null) }
     var acceptRoutes by remember { mutableStateOf(TailscaleSettings.isAcceptRoutes()) }
     var exitNodeId by remember { mutableStateOf(TailscaleSettings.getExitNode()) }
     var hostname by remember { mutableStateOf(TailscaleSettings.getHostname()) }
     var authKey by remember { mutableStateOf(TailscaleSettings.getAuthKey()) }
     var controlUrl by remember { mutableStateOf(TailscaleSettings.getControlUrl()) }
 
-    suspend fun refresh() {
-        val s = withContext(Dispatchers.IO) { TailscaleManager.refreshStatus(context) }
-        if (s != null) status = s
-        error = TailscaleManager.lastError
+    DisposableEffect(context) {
+        val receiver = TailscaleIpc.registerEventReceiver(
+            ctx = context,
+            onState = { next -> state = next },
+            onPing = { requestId, _, text ->
+                if (requestId == pendingPingId) pingResult = text
+            },
+            onLogs = { requestId, text ->
+                if (requestId == pendingLogsId) logs = text
+            },
+        )
+        onDispose { TailscaleIpc.unregisterEventReceiver(context, receiver) }
     }
 
     LaunchedEffect(Unit) {
-        if (enabled && !TailscaleManager.isStarted()) {
-            TailscaleService.start(context)
-        }
-        refresh()
-    }
-
-    LaunchedEffect(enabled) {
-        while (true) {
-            if (enabled) refresh()
-            delay(2000)
+        if (enabled) {
+            TailscaleIpc.sendCommand(context, Command.Start)
+            TailscaleIpc.sendCommand(context, Command.RequestState)
         }
     }
 
     fun setEnabled(value: Boolean) {
         enabled = value
         MmkvManager.encodeSettings(TailscaleSettings.PREF_ENABLED, value)
-        // Xray routing / VPN routes depend on this switch; rebuild them on return to main.
         SettingsChangeManager.makeRestartService()
-        error = null
         if (value) {
-            TailscaleService.start(context)
+            TailscaleIpc.sendCommand(context, Command.Start)
         } else {
-            TailscaleService.stop(context)
-            status = null
-        }
-    }
-
-    fun startLogin() {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val url = withContext(Dispatchers.IO) { TailscaleManager.login() }
-            val target = url.ifBlank { TailscaleManager.lastStatus?.authUrl.orEmpty() }
-            if (target.isNotBlank()) {
-                Utils.openUri(context, target)
-            }
-            refresh()
-            busy = false
+            TailscaleIpc.sendCommand(context, Command.Stop)
+            state = null
         }
     }
 
@@ -163,14 +142,9 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
             AppTopBar(
                 title = stringResource(R.string.tailscale_title),
                 onBackClick = onBackClick,
-                isLoading = busy,
                 actions = {
                     IconButton(onClick = {
-                        scope.launch {
-                            busy = true
-                            refresh()
-                            busy = false
-                        }
+                        if (enabled) TailscaleIpc.sendCommand(context, Command.RequestState)
                     }) {
                         Icon(
                             painterResource(R.drawable.ic_restore_24dp),
@@ -217,19 +191,19 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
-                error?.takeIf { it.isNotBlank() }?.let { message ->
+                state?.takeIf { it.error != ErrorCode.NONE && it.errorDetail.isNotBlank() }?.let { errState ->
                     item {
                         Text(
-                            text = stringResource(R.string.tailscale_error, message),
+                            text = stringResource(R.string.tailscale_error, errState.errorDetail),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
                 }
-                item { StatusCard(status = status, busy = busy) }
+                item { StatusCard(state = state) }
 
-                status?.authUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                state?.authUrl?.takeIf { it.isNotBlank() }?.let { url ->
                     item {
                         SettingsMenuItem(
                             title = stringResource(R.string.tailscale_open_login),
@@ -246,7 +220,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (status?.isRunning == true) {
+                        if (state?.phase == Phase.RUNNING) {
                             FilledTonalButton(
                                 onClick = { showLogout = true },
                                 modifier = Modifier.weight(1f)
@@ -255,52 +229,20 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                             }
                         } else {
                             Button(
-                                onClick = { startLogin() },
-                                enabled = !busy,
+                                onClick = { TailscaleIpc.sendCommand(context, Command.LoginInteractive) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                if (busy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
                                 Text(stringResource(R.string.tailscale_login))
                             }
                         }
                     }
                 }
 
-                status?.health?.filterNot { it.contains("unstable version", ignoreCase = true) }
-                    ?.takeIf { it.isNotEmpty() }?.let { health ->
-                    item {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                health.forEach {
-                                    Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 item {
-                    val exitPeers = status?.peers?.filter { it.exitNodeOption } ?: emptyList()
+                    val exitPeers = state?.peers?.filter { it.exitNodeCapable } ?: emptyList()
                     val values = listOf("") + exitPeers.map { it.id }
                     val entries = listOf(stringResource(R.string.tailscale_exit_node_none)) +
-                            exitPeers.map { it.hostName.ifBlank { it.dnsName } }
+                        exitPeers.map { it.name.ifBlank { it.dnsName } }
                     SettingsListItem(
                         title = stringResource(R.string.tailscale_exit_node),
                         entries = entries,
@@ -308,7 +250,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         selectedValue = exitNodeId,
                         onSelected = { id ->
                             exitNodeId = id
-                            scope.launch(Dispatchers.IO) { TailscaleManager.setExitNode(id) }
+                            TailscaleIpc.sendCommand(context, Command.SetExitNode(id))
                             SettingsChangeManager.makeRestartService()
                         }
                     )
@@ -323,7 +265,8 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                 }
 
                 item { PreferenceGroupHeader(title = stringResource(R.string.tailscale_devices)) }
-                if (status == null || (!status!!.isRunning && status!!.peers.isEmpty())) {
+                val peers = state?.peers.orEmpty()
+                if (state == null || (state?.phase != Phase.RUNNING && peers.isEmpty())) {
                     item {
                         Text(
                             text = stringResource(R.string.tailscale_login_required),
@@ -332,7 +275,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                } else if (status!!.peers.isEmpty()) {
+                } else if (peers.isEmpty()) {
                     item {
                         Text(
                             text = stringResource(R.string.tailscale_no_devices),
@@ -342,7 +285,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         )
                     }
                 } else {
-                    items(status!!.peers, key = { it.id }) { peer ->
+                    items(peers, key = { it.id }) { peer ->
                         PeerRow(peer = peer, onClick = {
                             selectedPeer = peer
                             pingResult = null
@@ -359,9 +302,8 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         checked = acceptRoutes,
                         onCheckedChange = { checked ->
                             acceptRoutes = checked
-                            scope.launch(Dispatchers.IO) {
-                                TailscaleManager.setAcceptRoutes(checked, context)
-                            }
+                            MmkvManager.encodeSettings(TailscaleSettings.PREF_ACCEPT_ROUTES, checked)
+                            TailscaleIpc.sendCommand(context, Command.ApplySettings)
                         }
                     )
                 }
@@ -371,9 +313,8 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         value = controlUrl,
                         onValueChanged = { value ->
                             controlUrl = value.trim()
-                            MmkvManager.encodeSettings(
-                                TailscaleSettings.PREF_CONTROL_URL, controlUrl
-                            )
+                            MmkvManager.encodeSettings(TailscaleSettings.PREF_CONTROL_URL, controlUrl)
+                            TailscaleIpc.sendCommand(context, Command.ApplySettings)
                         }
                     )
                 }
@@ -383,7 +324,8 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         value = hostname,
                         onValueChanged = { value ->
                             hostname = value.trim()
-                            scope.launch(Dispatchers.IO) { TailscaleManager.setHostname(hostname) }
+                            MmkvManager.encodeSettings(TailscaleSettings.PREF_HOSTNAME, hostname)
+                            TailscaleIpc.sendCommand(context, Command.ApplySettings)
                         }
                     )
                 }
@@ -394,7 +336,10 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         isPassword = true,
                         onValueChanged = { value ->
                             authKey = value.trim()
-                            TailscaleManager.setAuthKey(authKey)
+                            MmkvManager.encodeSettings(TailscaleSettings.PREF_AUTH_KEY, authKey)
+                            if (authKey.isNotEmpty()) {
+                                TailscaleIpc.sendCommand(context, Command.LoginAuthKey(authKey))
+                            }
                         }
                     )
                 }
@@ -405,9 +350,9 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         onClick = {
                             showLogs = !showLogs
                             if (showLogs) {
-                                scope.launch {
-                                    logs = withContext(Dispatchers.IO) { TailscaleManager.logs() }
-                                }
+                                val reqId = UUID.randomUUID().toString()
+                                pendingLogsId = reqId
+                                TailscaleIpc.sendCommand(context, Command.RequestLogs(reqId))
                             }
                         }
                     )
@@ -445,12 +390,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     showLogout = false
-                    scope.launch {
-                        busy = true
-                        withContext(Dispatchers.IO) { TailscaleManager.logout(context) }
-                        refresh()
-                        busy = false
-                    }
+                    TailscaleIpc.sendCommand(context, Command.Logout)
                 }) { Text(stringResource(R.string.tailscale_logout)) }
             },
             dismissButton = {
@@ -463,25 +403,20 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
 
     selectedPeer?.let { peer ->
         val pendingText = stringResource(R.string.tailscale_pending)
-        val notRunningText = stringResource(R.string.tailscale_not_running)
+        val primaryIp = peer.ipv4.ifBlank { peer.ipv6 }
         AlertDialog(
             onDismissRequest = { selectedPeer = null },
-            title = { Text(peer.hostName.ifBlank { peer.dnsName }) },
+            title = { Text(peer.name.ifBlank { peer.dnsName }) },
             text = {
                 Column {
-                    DetailLine(stringResource(R.string.tailscale_device_name), peer.hostName)
+                    DetailLine(stringResource(R.string.tailscale_device_name), peer.name)
                     DetailLine(stringResource(R.string.tailscale_dns), peer.dnsName)
                     DetailLine(stringResource(R.string.tailscale_os), peer.os)
-                    DetailLine(stringResource(R.string.tailscale_ip), peer.ips.joinToString(", "))
                     DetailLine(
-                        stringResource(R.string.tailscale_account),
-                        peer.loginName
+                        stringResource(R.string.tailscale_ip),
+                        listOf(peer.ipv4, peer.ipv6).filter { it.isNotBlank() }.joinToString(", ")
                     )
-                    DetailLine(
-                        stringResource(R.string.tailscale_rx_tx),
-                        "${formatBytes(peer.rxBytes)} / ${formatBytes(peer.txBytes)}"
-                    )
-                    if (peer.exitNodeOption) {
+                    if (peer.exitNodeCapable) {
                         DetailLine(
                             stringResource(R.string.tailscale_exit_node),
                             stringResource(R.string.tailscale_yes)
@@ -495,18 +430,19 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch {
+                    val target = primaryIp.ifBlank { peer.name }
+                    if (target.isNotBlank()) {
+                        val reqId = UUID.randomUUID().toString()
+                        pendingPingId = reqId
                         pingResult = pendingText
-                        pingResult = withContext(Dispatchers.IO) {
-                            TailscaleManager.ping(peer.ips.firstOrNull() ?: peer.hostName)
-                        }.ifBlank { notRunningText }
+                        TailscaleIpc.sendCommand(context, Command.Ping(target, reqId))
                     }
                 }) { Text(stringResource(R.string.tailscale_ping)) }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        Utils.setClipboard(context, peer.ips.firstOrNull().orEmpty())
+                        Utils.setClipboard(context, primaryIp)
                     }) { Text(stringResource(R.string.tailscale_copy)) }
                     TextButton(onClick = { selectedPeer = null }) {
                         Text(stringResource(R.string.tailscale_cancel))
@@ -518,7 +454,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
 }
 
 @Composable
-private fun StatusCard(status: TailscaleStatus?, busy: Boolean) {
+private fun StatusCard(state: TailscaleUiState?) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -530,59 +466,53 @@ private fun StatusCard(status: TailscaleStatus?, busy: Boolean) {
                     modifier = Modifier
                         .size(10.dp)
                         .background(
-                            color = if (busy) Color(0xFFEF6C00) else statusColor(status?.backendState ?: ""),
+                            color = state?.let { phaseColor(it.phase) } ?: Color(0xFF757575),
                             shape = CircleShape
                         )
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (busy) stringResource(R.string.tailscale_starting)
-                    else status?.let { stringResource(it.stateLabel().resourceId()) }
+                    text = state?.let { stringResource(it.phase.resourceId()) }
                         ?: stringResource(R.string.tailscale_not_running),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                if (status?.isRunning == true) {
+                if (state?.phase == Phase.RUNNING) {
                     Text(
-                        text = status.tailscaleIps.firstOrNull().orEmpty(),
+                        text = state.selfIpv4.ifBlank { state.selfIpv6 },
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            if (status != null) {
+            if (state != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
-                if (status.loginName.isNotBlank()) {
-                    DetailLine(stringResource(R.string.tailscale_account), status.loginName)
+                if (state.account.isNotBlank()) {
+                    DetailLine(stringResource(R.string.tailscale_account), state.account)
                 }
-                if (status.hostName.isNotBlank()) {
-                    DetailLine(stringResource(R.string.tailscale_device_name), status.hostName)
+                if (state.hostname.isNotBlank()) {
+                    DetailLine(stringResource(R.string.tailscale_device_name), state.hostname)
                 }
-                if (status.tailscaleIps.isNotEmpty()) {
-                    DetailLine(
-                        stringResource(R.string.tailscale_ip),
-                        status.tailscaleIps.joinToString(", ")
-                    )
-                }
-                if (status.exitNodeName.isNotBlank()) {
-                    DetailLine(stringResource(R.string.tailscale_exit_node), status.exitNodeName)
+                val selfIps = listOf(state.selfIpv4, state.selfIpv6).filter { it.isNotBlank() }
+                if (selfIps.isNotEmpty()) {
+                    DetailLine(stringResource(R.string.tailscale_ip), selfIps.joinToString(", "))
                 }
             }
         }
     }
 }
 
-private fun TailscaleState.resourceId(): Int = when (this) {
-    TailscaleState.RUNNING -> R.string.tailscale_state_running
-    TailscaleState.NEEDS_LOGIN -> R.string.tailscale_state_needs_login
-    TailscaleState.NEEDS_MACHINE_AUTH -> R.string.tailscale_state_needs_machine_auth
-    TailscaleState.STARTING -> R.string.tailscale_state_starting
-    TailscaleState.STOPPED -> R.string.tailscale_state_stopped
-    TailscaleState.UNKNOWN -> R.string.tailscale_state_unknown
+private fun Phase.resourceId(): Int = when (this) {
+    Phase.RUNNING -> R.string.tailscale_state_running
+    Phase.NEEDS_LOGIN -> R.string.tailscale_state_needs_login
+    Phase.NEEDS_MACHINE_AUTH -> R.string.tailscale_state_needs_machine_auth
+    Phase.STARTING -> R.string.tailscale_state_starting
+    Phase.OFF, Phase.STOPPING -> R.string.tailscale_state_stopped
+    Phase.ERROR -> R.string.tailscale_state_unknown
 }
 
 @Composable
@@ -608,7 +538,7 @@ private fun DetailLine(label: String, value: String) {
 }
 
 @Composable
-private fun PeerRow(peer: TailscalePeer, onClick: () -> Unit) {
+private fun PeerRow(peer: TailscalePeerUi, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -626,24 +556,14 @@ private fun PeerRow(peer: TailscalePeer, onClick: () -> Unit) {
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = peer.hostName.ifBlank { peer.dnsName },
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                if (peer.exitNode) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.tailscale_exit_node_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            Text(
+                text = peer.name.ifBlank { peer.dnsName },
+                style = MaterialTheme.typography.bodyLarge
+            )
             Text(
                 text = listOfNotNull(
                     peer.os.takeIf { it.isNotBlank() },
-                    peer.ips.firstOrNull(),
+                    peer.ipv4.ifBlank { peer.ipv6 }.takeIf { it.isNotBlank() },
                     if (peer.online) stringResource(R.string.tailscale_online)
                     else stringResource(R.string.tailscale_offline)
                 ).joinToString(" · "),
@@ -658,23 +578,4 @@ private fun PeerRow(peer: TailscalePeer, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp)
         )
     }
-}
-
-@Composable
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 ${stringResource(R.string.tailscale_bytes_b)}"
-    val units = arrayOf(
-        stringResource(R.string.tailscale_bytes_b),
-        stringResource(R.string.tailscale_bytes_kb),
-        stringResource(R.string.tailscale_bytes_mb),
-        stringResource(R.string.tailscale_bytes_gb),
-        stringResource(R.string.tailscale_bytes_tb)
-    )
-    var value = bytes.toDouble()
-    var index = 0
-    while (value >= 1024 && index < units.lastIndex) {
-        value /= 1024
-        index++
-    }
-    return if (index == 0) "${bytes} ${units[0]}" else String.format(Locale.getDefault(), "%.1f %s", value, units[index])
 }

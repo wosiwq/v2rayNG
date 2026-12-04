@@ -2,6 +2,7 @@ package com.v2ray.ang.tailscale
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -10,197 +11,301 @@ class TailscaleStatusParseTest {
 
     private val runningJson = """
         {
-          "BackendState": "Running",
-          "AuthURL": "",
-          "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
-          "Health": ["warn one", "warn two"],
-          "CurrentTailnet": {"MagicDNSSuffix": "tail1234.ts.net"},
-          "Self": {
-            "ID": "self-id",
-            "HostName": "phone",
-            "DNSName": "phone.tail1234.ts.net.",
-            "UserID": 42
-          },
-          "ExitNodeStatus": {"ID": "n-exit"},
-          "Peer": {
-            "nodekey:aaa": {
-              "ID": "n-offline",
-              "HostName": "Zeta",
-              "DNSName": "zeta.tail1234.ts.net.",
-              "OS": "linux",
-              "TailscaleIPs": ["100.64.0.9"],
-              "Online": false,
-              "UserID": 42,
-              "LastSeen": "2026-12-01T00:00:00Z",
-              "PrimaryRoutes": ["192.168.50.0/24"],
-              "AllowedIPs": ["100.64.0.9/32", "192.168.50.0/24"]
+          "backendState": "Running",
+          "authUrl": "",
+          "errMessage": "",
+          "loginFinished": false,
+          "hostname": "phone",
+          "account": "me@example.com",
+          "tailnet": "tail1234.ts.net",
+          "selfIpv4": "100.64.0.1",
+          "selfIpv6": "fd7a:115c:a1e0::1",
+          "magicDnsSuffix": "tail1234.ts.net.",
+          "exitNodeId": "n-exit",
+          "exitNodeOnline": true,
+          "health": ["warn one"],
+          "subnetRoutes": ["192.168.50.0/24", "0.0.0.0/0"],
+          "version": "1.106.4",
+          "peers": [
+            {
+              "id": "n-offline",
+              "name": "Zeta",
+              "dnsName": "zeta.tail1234.ts.net.",
+              "os": "linux",
+              "ipv4": "100.64.0.9",
+              "ipv6": "",
+              "online": false,
+              "lastSeenMs": 1764547200000,
+              "exitNodeCapable": false,
+              "subnetRoutes": ["192.168.50.0/24", "::/0"],
+              "connection": "",
+              "clientVersion": "1.90.0"
             },
-            "nodekey:bbb": {
-              "ID": "n-exit",
-              "HostName": "exit-box",
-              "DNSName": "exit-box.tail1234.ts.net.",
-              "OS": "linux",
-              "TailscaleIPs": ["100.64.0.2", "fd7a:115c:a1e0::2"],
-              "Online": true,
-              "Active": true,
-              "ExitNode": true,
-              "ExitNodeOption": true,
-              "RxBytes": 1234567890123,
-              "TxBytes": 42,
-              "Relay": "tok",
-              "UserID": 7
+            {
+              "id": "n-exit",
+              "name": "exit-box",
+              "dnsName": "exit-box.tail1234.ts.net.",
+              "os": "linux",
+              "ipv4": "100.64.0.2",
+              "ipv6": "fd7a:115c:a1e0::2",
+              "online": true,
+              "lastSeenMs": 0,
+              "exitNodeCapable": true,
+              "subnetRoutes": [],
+              "connection": "relay:tok",
+              "clientVersion": "1.92.1"
             },
-            "nodekey:ccc": {
-              "HostName": "alpha",
-              "DNSName": "alpha.tail1234.ts.net.",
-              "Online": true,
-              "Expired": true,
-              "TailscaleIPs": ["100.64.0.3"],
-              "UserID": 42
+            {
+              "id": "n-alpha",
+              "name": "alpha",
+              "dnsName": "alpha.tail1234.ts.net.",
+              "os": "macos",
+              "ipv4": "100.64.0.3",
+              "ipv6": "",
+              "online": true,
+              "lastSeenMs": 0,
+              "exitNodeCapable": false,
+              "subnetRoutes": ["10.10.0.0/16"],
+              "connection": "direct",
+              "clientVersion": "1.94.0"
             }
-          },
-          "User": {
-            "42": {"LoginName": "me@example.com", "DisplayName": "Me", "ProfilePicURL": "https://pic/me"},
-            "7": {"LoginName": "other@example.com", "DisplayName": "Other"}
-          }
+          ]
         }
     """.trimIndent()
 
     @Test
-    fun parsesSelfAndBackendState() {
-        val s = TailscaleStatus.parse(runningJson)
+    fun parsesSnapshotAndMapsToUiState() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson)
+        val ui = TailscaleStatusParser.toUiState(snap, desiredExitNodeId = "n-exit")
 
-        assertEquals("Running", s.backendState)
-        assertTrue(s.isRunning)
-        assertFalse(s.needsLogin)
-        assertFalse(s.isStopped)
-        assertEquals(TailscaleState.RUNNING, s.stateLabel())
-        assertEquals(listOf("100.64.0.1", "fd7a:115c:a1e0::1"), s.tailscaleIps)
-        assertEquals("tail1234.ts.net", s.magicDnsSuffix)
-        assertEquals("phone", s.hostName)
-        assertEquals("phone.tail1234.ts.net", s.dnsName)
-        assertEquals("me@example.com", s.loginName)
-        assertEquals("Me", s.displayName)
-        assertEquals("https://pic/me", s.profilePicUrl)
-        assertEquals(listOf("warn one", "warn two"), s.health)
-        assertEquals(listOf("192.168.50.0/24"), s.subnetRoutes)
-    }
+        assertEquals(Phase.RUNNING, ui.phase)
+        assertEquals(ErrorCode.NONE, ui.error)
+        assertNull(ui.authUrl)
+        assertEquals("phone", ui.hostname)
+        assertEquals("me@example.com", ui.account)
+        assertEquals("tail1234.ts.net", ui.tailnet)
+        assertEquals("100.64.0.1", ui.selfIpv4)
+        assertEquals("fd7a:115c:a1e0::1", ui.selfIpv6)
+        assertEquals("tail1234.ts.net", ui.magicDnsSuffix)
+        assertEquals("n-exit", ui.exitNodeId)
+        assertEquals(ExitNodeStatus.ONLINE, ui.exitNodeStatus)
+        assertEquals("1.106.4", ui.version)
+        assertEquals(listOf("alpha", "exit-box", "Zeta"), ui.peers.map { it.name })
 
-    @Test
-    fun parsesPeersSortedOnlineFirstThenHostName() {
-        val s = TailscaleStatus.parse(runningJson)
-
-        assertEquals(listOf("alpha", "exit-box", "Zeta"), s.peers.map { it.hostName })
-    }
-
-    @Test
-    fun parsesPeerFields() {
-        val s = TailscaleStatus.parse(runningJson)
-        val exit = s.peers.single { it.hostName == "exit-box" }
-
-        assertEquals("n-exit", exit.id)
+        val exit = ui.peers.single { it.id == "n-exit" }
         assertEquals("exit-box.tail1234.ts.net", exit.dnsName)
-        assertEquals("linux", exit.os)
-        assertEquals(listOf("100.64.0.2", "fd7a:115c:a1e0::2"), exit.ips)
-        assertTrue(exit.online)
-        assertTrue(exit.active)
-        assertTrue(exit.exitNode)
-        assertTrue(exit.exitNodeOption)
-        assertEquals(1234567890123L, exit.rxBytes)
-        assertEquals(42L, exit.txBytes)
-        assertEquals("tok", exit.relay)
-        assertEquals("other@example.com", exit.loginName)
-    }
+        assertTrue(exit.exitNodeCapable)
+        assertEquals("relay:tok", exit.connection)
+        assertEquals("1.92.1", exit.clientVersion)
 
-    @Test
-    fun peerIdFallsBackToMapKeyAndMissingFieldsDefault() {
-        val s = TailscaleStatus.parse(runningJson)
-        val alpha = s.peers.single { it.hostName == "alpha" }
-
-        assertEquals("nodekey:ccc", alpha.id)
-        assertTrue(alpha.expired)
-        assertFalse(alpha.exitNode)
-        assertFalse(alpha.active)
-        assertEquals(0L, alpha.rxBytes)
-        assertEquals("", alpha.relay)
-        assertEquals("", alpha.lastSeen)
-
-        val zeta = s.peers.single { it.hostName == "Zeta" }
+        val zeta = ui.peers.single { it.id == "n-offline" }
         assertFalse(zeta.online)
-        assertEquals("2026-12-01T00:00:00Z", zeta.lastSeen)
+        assertEquals(1764547200000L, zeta.lastSeenMs)
+        assertEquals(listOf("192.168.50.0/24"), zeta.subnetRoutes)
     }
 
     @Test
-    fun parsesExitNode() {
-        val s = TailscaleStatus.parse(runningJson)
+    fun exitNodeStatusReflectsSelectionAndAvailability() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson)
 
-        assertEquals("n-exit", s.exitNodeId)
-        assertEquals("exit-box", s.exitNodeName)
+        assertEquals(
+            ExitNodeStatus.NONE,
+            TailscaleStatusParser.toUiState(snap, desiredExitNodeId = "").exitNodeStatus,
+        )
+        assertEquals(
+            ExitNodeStatus.ONLINE,
+            TailscaleStatusParser.toUiState(snap, desiredExitNodeId = "n-exit").exitNodeStatus,
+        )
+        assertEquals(
+            ExitNodeStatus.UNAVAILABLE,
+            TailscaleStatusParser.toUiState(snap, desiredExitNodeId = "n-other").exitNodeStatus,
+        )
+        assertEquals(
+            ExitNodeStatus.UNAVAILABLE,
+            TailscaleStatusParser.toUiState(snap.copy(exitNodeOnline = false), desiredExitNodeId = "n-exit").exitNodeStatus,
+        )
+        assertEquals(
+            ExitNodeStatus.UNAVAILABLE,
+            TailscaleStatusParser.toUiState(snap.copy(backendState = "Starting"), desiredExitNodeId = "n-exit").exitNodeStatus,
+        )
     }
 
     @Test
-    fun noExitNodeWhenAbsent() {
-        val s = TailscaleStatus.parse("""{"BackendState":"Running","Peer":{"k":{"HostName":"a","Online":true}}}""")
+    fun extractsAutoDomainsAndAcceptedRoutes() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson)
 
-        assertEquals("", s.exitNodeId)
-        assertEquals("", s.exitNodeName)
+        val domains = TailscaleStatusParser.extractAutoDomains(snap)
+        assertTrue("domain:tail1234.ts.net" in domains)
+        assertTrue("full:phone" in domains)
+        assertFalse("full:alpha.tail1234.ts.net" in domains)
+        assertFalse("full:exit-box.tail1234.ts.net" in domains)
+        assertFalse("full:zeta.tail1234.ts.net" in domains)
+        assertTrue("full:alpha" in domains)
+        assertTrue("full:exit-box" in domains)
+        assertTrue("full:zeta" in domains)
+
+        assertEquals(
+            listOf("10.10.0.0/16", "192.168.50.0/24"),
+            TailscaleStatusParser.extractAcceptedRoutes(snap, acceptRoutes = true),
+        )
+        assertEquals(
+            emptyList<String>(),
+            TailscaleStatusParser.extractAcceptedRoutes(snap, acceptRoutes = false),
+        )
     }
 
     @Test
-    fun needsLoginStateWithAuthUrl() {
-        val s = TailscaleStatus.parse("""{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/xyz"}""")
-
-        assertTrue(s.needsLogin)
-        assertFalse(s.isRunning)
-        assertEquals("https://login.tailscale.com/a/xyz", s.authUrl)
-        assertEquals(TailscaleState.NEEDS_LOGIN, s.stateLabel())
-    }
-
-    @Test
-    fun magicDnsSuffixFallsBackToTopLevel() {
-        val s = TailscaleStatus.parse("""{"BackendState":"Running","MagicDNSSuffix":"top.ts.net"}""")
-
-        assertEquals("top.ts.net", s.magicDnsSuffix)
-    }
-
-    @Test
-    fun emptyObjectDefaultsToStopped() {
-        val s = TailscaleStatus.parse("{}")
-
-        assertEquals("Stopped", s.backendState)
-        assertTrue(s.isStopped)
-        assertTrue(s.peers.isEmpty())
-        assertTrue(s.tailscaleIps.isEmpty())
-        assertEquals("", s.hostName)
-        assertEquals("", s.loginName)
-    }
-
-    @Test
-    fun nullAndWrongTypedFieldsDoNotCrash() {
-        val s = TailscaleStatus.parse(
-            """{"BackendState":null,"TailscaleIPs":"oops","Self":null,"Peer":{"a":"notobject","b":{"HostName":null,"TailscaleIPs":[null,"100.64.0.5"]}},"User":[],"Health":null}"""
+    fun extractAutoDomainsKeepsExternalDnsAndFiltersMagicDnsSuffixCaseInsensitively() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson).copy(
+            magicDnsSuffix = "Tail1234.TS.Net",
+            peers = listOf(
+                TailscalePeerUi(
+                    id = "p-same",
+                    name = "NAS",
+                    dnsName = "NAS.TAIL1234.TS.NET.",
+                    os = "linux",
+                    ipv4 = "100.64.0.10",
+                    ipv6 = "",
+                    online = true,
+                    lastSeenMs = 0,
+                    exitNodeCapable = false,
+                    subnetRoutes = emptyList(),
+                    connection = "direct",
+                    clientVersion = "",
+                ),
+                TailscalePeerUi(
+                    id = "p-ext",
+                    name = "shared",
+                    dnsName = "shared.other.example.",
+                    os = "linux",
+                    ipv4 = "100.64.0.11",
+                    ipv6 = "",
+                    online = true,
+                    lastSeenMs = 0,
+                    exitNodeCapable = false,
+                    subnetRoutes = emptyList(),
+                    connection = "direct",
+                    clientVersion = "",
+                ),
+            ),
         )
 
-        assertEquals("Stopped", s.backendState)
-        assertTrue(s.tailscaleIps.isEmpty())
-        assertEquals(1, s.peers.size)
-        assertEquals("b", s.peers[0].id)
-        assertEquals(listOf("100.64.0.5"), s.peers[0].ips)
+        val domains = TailscaleStatusParser.extractAutoDomains(snap)
+        assertTrue("domain:tail1234.ts.net" in domains)
+        assertTrue("full:nas" in domains)
+        assertFalse("full:nas.tail1234.ts.net" in domains)
+        assertTrue("full:shared" in domains)
+        assertTrue("full:shared.other.example" in domains)
+
+        val noSuffixDomains = TailscaleStatusParser.extractAutoDomains(snap.copy(magicDnsSuffix = ""))
+        assertTrue("full:nas.tail1234.ts.net" in noSuffixDomains)
+        assertTrue("full:shared.other.example" in noSuffixDomains)
     }
 
     @Test
-    fun blankInputThrows() {
-        // parse() does not guard against non-object input; callers must catch.
-        assertThrows(RuntimeException::class.java) { TailscaleStatus.parse("") }
+    fun needsLoginKeepsAuthUrlAndRedactsErrors() {
+        val snap = TailscaleStatusParser.parseSnapshot(
+            """{"backendState":"NeedsLogin","authUrl":"https://login.tailscale.com/a/secret123","errMessage":"auth failed with tskey-auth-abc123"}"""
+        )
+        val ui = TailscaleStatusParser.toUiState(snap, desiredExitNodeId = "")
+
+        assertEquals(Phase.NEEDS_LOGIN, ui.phase)
+        assertEquals("https://login.tailscale.com/a/secret123", ui.authUrl)
+        assertEquals(ErrorCode.LOGIN_FAILED, ui.error)
+        assertFalse(ui.errorDetail.contains("abc123"))
+        assertTrue(ui.errorDetail.contains("tskey-[redacted]"))
     }
 
     @Test
-    fun truncatedJsonThrows() {
-        assertThrows(RuntimeException::class.java) { TailscaleStatus.parse("""{"BackendState":"Run""") }
+    fun classifiesErrorsCorrectly() {
+        assertEquals(
+            ErrorCode.PORT_IN_USE,
+            TailscaleStatusParser.classifyErrorMessage("port_in_use: socks 127.0.0.1:11808: bind: address already in use"),
+        )
+        assertEquals(
+            ErrorCode.PORT_IN_USE,
+            TailscaleStatusParser.classifyErrorMessage("listen tcp 127.0.0.1:15353: bind: address already in use"),
+        )
+        assertEquals(
+            ErrorCode.CONTROL_UNREACHABLE,
+            TailscaleStatusParser.classifyErrorMessage("dial control: lookup headscale.invalid: no such host"),
+        )
+        assertEquals(
+            ErrorCode.LOGIN_FAILED,
+            TailscaleStatusParser.classifyErrorMessage("invalid auth key", duringLogin = true),
+        )
+        assertEquals(
+            ErrorCode.START_FAILED,
+            TailscaleStatusParser.classifyErrorMessage("unexpected state dir error"),
+        )
     }
 
     @Test
-    fun nonObjectJsonThrows() {
-        assertThrows(RuntimeException::class.java) { TailscaleStatus.parse("[]") }
+    fun diffSettingsComputesMinimalActions() {
+        val base = AppliedTailscaleSettings(
+            hostname = "phone",
+            controlUrl = "",
+            socksPort = 11808,
+            dnsPort = 15353,
+            acceptRoutes = true,
+            exitNodeId = "",
+            extraDomains = listOf("domain:corp.example"),
+        )
+
+        val noChange = TailscaleStatusParser.diffSettings(base, base)
+        assertFalse(noChange.restartBridge)
+        assertFalse(noChange.updateHostname)
+        assertFalse(noChange.rebindSocks)
+        assertFalse(noChange.rebindDns)
+        assertFalse(noChange.updateAcceptRoutes)
+        assertFalse(noChange.updateExitNode)
+        assertFalse(noChange.reloadCore)
+
+        val portChange = TailscaleStatusParser.diffSettings(base, base.copy(socksPort = 11809))
+        assertFalse(portChange.restartBridge)
+        assertTrue(portChange.rebindSocks)
+        assertFalse(portChange.rebindDns)
+        assertTrue(portChange.reloadCore)
+
+        val controlChange = TailscaleStatusParser.diffSettings(base, base.copy(controlUrl = "https://hs.example"))
+        assertTrue(controlChange.restartBridge)
+        assertFalse(controlChange.rebindSocks)
+        assertTrue(controlChange.reloadCore)
+
+        val extraDomainChange = TailscaleStatusParser.diffSettings(
+            base,
+            base.copy(extraDomains = listOf("domain:corp.example", "domain:lab.local")),
+        )
+        assertFalse(extraDomainChange.restartBridge)
+        assertTrue(extraDomainChange.reloadCore)
+
+        val exitSwitchBetweenTwoNodes = TailscaleStatusParser.diffSettings(
+            base.copy(exitNodeId = "n-1"),
+            base.copy(exitNodeId = "n-2"),
+        )
+        assertTrue(exitSwitchBetweenTwoNodes.updateExitNode)
+        assertFalse(exitSwitchBetweenTwoNodes.reloadCore)
+
+        val exitEnabled = TailscaleStatusParser.diffSettings(base, base.copy(exitNodeId = "n-1"))
+        assertTrue(exitEnabled.updateExitNode)
+        assertTrue(exitEnabled.reloadCore)
+    }
+
+    @Test
+    fun malformedJsonHandledSafely() {
+        val empty = TailscaleStatusParser.parseSnapshot("{}")
+        assertEquals("Stopped", empty.backendState)
+        assertTrue(empty.peers.isEmpty())
+
+        val odd = TailscaleStatusParser.parseSnapshot(
+            """{"backendState":null,"peers":["bad",{"id":"","name":"skip"},{"id":"p1","name":null,"subnetRoutes":["0.0.0.0/0","10.0.0.0/8"]}]}"""
+        )
+        assertEquals("Stopped", odd.backendState)
+        assertEquals(1, odd.peers.size)
+        assertEquals("p1", odd.peers[0].id)
+        assertEquals(listOf("10.0.0.0/8"), odd.peers[0].subnetRoutes)
+
+        assertThrows(RuntimeException::class.java) { TailscaleStatusParser.parseSnapshot("") }
+        assertThrows(RuntimeException::class.java) { TailscaleStatusParser.parseSnapshot("[]") }
     }
 }

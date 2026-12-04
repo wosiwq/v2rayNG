@@ -24,7 +24,7 @@ enum class NotificationChannelType(
     ),
     TAILSCALE(
         channelId = "tailscale_channel",
-        channelNameRes = R.string.notification_channel_tailscale,
+        channelNameRes = R.string.tailscale_svc_channel_name,
         notificationId = 14
     )
 }

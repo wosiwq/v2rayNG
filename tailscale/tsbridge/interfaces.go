@@ -11,8 +11,8 @@ import (
 )
 
 // Android denies unprivileged app UIDs the netlink interface dump that Go's
-// net.Interfaces uses, so the Kotlin side hands us the same data it gets from
-// java.net.NetworkInterface. netmon calls this getter instead of netlink.
+// net.Interfaces uses, so the Kotlin side feeds java.net.NetworkInterface data
+// into netmon via RegisterInterfaceGetter.
 
 type ifaceAddrJSON struct {
 	IP        string `json:"ip"`
@@ -37,9 +37,8 @@ var (
 	ifaceOnce     sync.Once
 )
 
-// SetInterfacesJSON supplies the current interface list (JSON encoded by the
-// Android layer) and registers the netmon interface getter on first use.
-// It may be called repeatedly to refresh addresses after network changes.
+// SetInterfacesJSON supplies the current interface snapshot encoded by Android
+// and registers the netmon interface getter on first use.
 func SetInterfacesJSON(payload string) {
 	ifaceMu.Lock()
 	ifaceDataJSON = strings.TrimSpace(payload)
@@ -47,6 +46,11 @@ func SetInterfacesJSON(payload string) {
 	ifaceOnce.Do(func() {
 		netmon.RegisterInterfaceGetter(interfacesFromJSON)
 	})
+}
+
+// SetDefaultRoute updates netmon's last-known default route interface and gateway.
+func SetDefaultRoute(ifName, gateway string) {
+	updateDefaultRoute(strings.TrimSpace(ifName), strings.TrimSpace(gateway))
 }
 
 func interfacesFromJSON() ([]netmon.Interface, error) {
