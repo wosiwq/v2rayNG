@@ -134,4 +134,32 @@ object TailscaleSettings {
     fun saveRoutes(routes: List<String>) {
         MmkvManager.encodeSettings(PREF_ROUTES, JsonUtil.toJson(routes.distinct().sorted()))
     }
+
+    fun setEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(PREF_ENABLED, enabled)
+    }
+
+    fun setHostname(hostname: String) {
+        MmkvManager.encodeSettings(PREF_HOSTNAME, hostname.trim())
+    }
+
+    fun setControlUrl(controlUrl: String) {
+        MmkvManager.encodeSettings(PREF_CONTROL_URL, controlUrl)
+    }
+
+    fun setAuthKey(authKey: String) {
+        MmkvManager.encodeSettings(PREF_AUTH_KEY, authKey.trim())
+    }
+
+    fun setAcceptRoutes(acceptRoutes: Boolean) {
+        MmkvManager.encodeSettings(PREF_ACCEPT_ROUTES, acceptRoutes)
+    }
+
+    fun setSocksPort(socksPort: Int) {
+        MmkvManager.encodeSettings(PREF_SOCKS_PORT, socksPort.toString())
+    }
+
+    fun setDnsPort(dnsPort: Int) {
+        MmkvManager.encodeSettings(PREF_DNS_PORT, dnsPort.toString())
+    }
 }
