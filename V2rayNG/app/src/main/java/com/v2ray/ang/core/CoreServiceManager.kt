@@ -57,6 +57,11 @@ object CoreServiceManager {
     @Volatile
     private var isReloading = false
 
+    @Volatile
+    private var isStopping = false
+
+    private val reloadLock = Any()
+
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
 
@@ -114,6 +119,7 @@ object CoreServiceManager {
 
     @Throws(Exception::class)
     private fun doStartCoreLoop(service: Service, vpnInterface: ParcelFileDescriptor?) {
+        isStopping = false
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_SERVICE)
         mFilter.addAction(Intent.ACTION_SCREEN_ON)
         mFilter.addAction(Intent.ACTION_SCREEN_OFF)
@@ -190,6 +196,7 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        isStopping = true
         connectionTestScope.coroutineContext.cancelChildren()
         val service = getService() ?: return false
 
@@ -243,6 +250,10 @@ object CoreServiceManager {
         ).also { it.register() }
     }
 
+    fun reloadCoreIfRunning(reason: String): Boolean {
+        return reloadCore(reason)
+    }
+
     /**
      * Restarts the core in place after the upstream network changed: the service, the notification
      * and the VPN interface all stay up, so nothing of this is visible.
@@ -252,26 +263,37 @@ object CoreServiceManager {
      *
      * @return True if the core is running again.
      */
-    private fun reloadCore(): Boolean {
-        if (isReloading) return false
-        val service = getService() ?: return false
-        if (!isRunning()) return false
+    private fun reloadCore(reason: String = "handover"): Boolean = synchronized(reloadLock) {
+        val service = getService()
+        if (service == null || !canReloadCoreInPlace(
+                hasService = true,
+                isRunning = isRunning(),
+                isReloading = isReloading,
+                isStopping = isStopping,
+            )
+        ) {
+            return false
+        }
 
         return try {
             val tunFd = currentVpnInterface
 
             isReloading = true
             connectionTestScope.coroutineContext.cancelChildren()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
+            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start ($reason)...")
 
             coreController.stopLoop()
+            if (!canCompleteReloadAfterStopLoop(isStopping)) {
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload aborted ($reason): stopping")
+                return false
+            }
             launchCore(service, tunFd, isReload = true)
 
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
+            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished ($reason)")
             true
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
+            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core ($reason): $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             false
         } finally {
@@ -537,3 +559,12 @@ object CoreServiceManager {
         }
     }
 }
+
+internal fun canReloadCoreInPlace(
+    hasService: Boolean,
+    isRunning: Boolean,
+    isReloading: Boolean,
+    isStopping: Boolean,
+): Boolean = hasService && isRunning && !isReloading && !isStopping
+
+internal fun canCompleteReloadAfterStopLoop(isStopping: Boolean): Boolean = !isStopping

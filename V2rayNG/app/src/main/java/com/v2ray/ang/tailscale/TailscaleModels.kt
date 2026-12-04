@@ -177,15 +177,18 @@ object TailscaleStatusParser {
 
     fun extractAutoDomains(snapshot: TailscaleBridgeSnapshot): List<String> {
         val out = linkedSetOf<String>()
-        snapshot.magicDnsSuffix.trim('.').takeIf { it.isNotEmpty() }?.let {
-            out += "domain:$it"
+        val suffix = snapshot.magicDnsSuffix.trim('.').lowercase()
+        if (suffix.isNotEmpty()) {
+            out += "domain:$suffix"
         }
         snapshot.hostname.trim().takeIf { isValidDnsLabel(it) }?.let {
             out += "full:${it.lowercase()}"
         }
         snapshot.peers.forEach { peer ->
-            peer.dnsName.trim('.').takeIf { it.isNotEmpty() }?.let {
-                out += "full:${it.lowercase()}"
+            val dnsName = peer.dnsName.trim('.').lowercase()
+            val coveredBySuffix = suffix.isNotEmpty() && (dnsName == suffix || dnsName.endsWith(".$suffix"))
+            if (dnsName.isNotEmpty() && !coveredBySuffix) {
+                out += "full:$dnsName"
             }
             peer.name.trim().takeIf { isValidDnsLabel(it) }?.let {
                 out += "full:${it.lowercase()}"

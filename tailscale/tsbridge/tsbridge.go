@@ -238,13 +238,15 @@ func checkExitNodeDial(policy exitNodePolicy, host string) (needResolve bool, er
 
 // Bridge is a gomobile-friendly wrapper around a tsnet.Server.
 type Bridge struct {
-	mu       sync.Mutex
-	cfg      Config
-	srv      *tsnet.Server
-	lc       *local.Client
-	ctx      context.Context
-	cancel   context.CancelFunc
-	watchEnd chan struct{}
+	mu        sync.Mutex
+	cfg       Config
+	srv       *tsnet.Server
+	lc        *local.Client
+	ctx       context.Context
+	cancel    context.CancelFunc
+	starting  bool
+	startDone chan struct{}
+	watchEnd  chan struct{}
 
 	socksLn   net.Listener
 	socksPort int
@@ -264,6 +266,9 @@ type Bridge struct {
 	peerVersions map[string]string
 
 	logs *ringLog
+
+	startServerFn func(*tsnet.Server) error
+	closeServerFn func(*tsnet.Server) error
 }
 
 // NewBridge creates a stopped Bridge configured with cfg.
@@ -389,89 +394,174 @@ func (b *Bridge) Version() string {
 	return version.Short()
 }
 
+func (b *Bridge) startServer(s *tsnet.Server) error {
+	if b.startServerFn != nil {
+		return b.startServerFn(s)
+	}
+	return s.Start()
+}
+
+func (b *Bridge) closeServer(s *tsnet.Server) error {
+	if b.closeServerFn != nil {
+		return b.closeServerFn(s)
+	}
+	return s.Close()
+}
+
 // Start brings up tsnet, applies configured prefs, binds SOCKS5 and DNS on the
 // configured ports, and starts the WatchIPNBus event loop.
 func (b *Bridge) Start() error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.srv != nil {
+		b.mu.Unlock()
 		return nil
 	}
+	if b.starting {
+		b.mu.Unlock()
+		return errors.New("tailscale bridge start already in progress")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	startDone := make(chan struct{})
+	b.starting = true
+	b.ctx = ctx
+	b.cancel = cancel
+	b.startDone = startDone
+	cfg := b.cfg
+	b.mu.Unlock()
 
-	ensureEnvDirs(b.cfg.DataDir)
+	var started bool
+	defer func() {
+		if !started {
+			cancel()
+		}
+		b.mu.Lock()
+		if !started && b.ctx == ctx {
+			b.ctx = nil
+			b.cancel = nil
+		}
+		if b.startDone == startDone {
+			b.starting = false
+			b.startDone = nil
+		}
+		b.mu.Unlock()
+		close(startDone)
+	}()
+
+	ensureEnvDirs(cfg.DataDir)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	var st ipn.StateStore
-	if s, err := store.NewFileStore(b.addLog, filepath.Join(b.cfg.DataDir, "tailscaled.state")); err == nil {
+	if s, err := store.NewFileStore(b.addLog, filepath.Join(cfg.DataDir, "tailscaled.state")); err == nil {
 		st = s
 	} else {
 		b.addLog("state store fallback: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	s := &tsnet.Server{
-		Dir:        b.cfg.DataDir,
+		Dir:        cfg.DataDir,
 		Store:      st,
-		Hostname:   b.cfg.Hostname,
-		AuthKey:    b.cfg.AuthKey,
-		ControlURL: b.cfg.ControlURL,
+		Hostname:   cfg.Hostname,
+		AuthKey:    cfg.AuthKey,
+		ControlURL: cfg.ControlURL,
 		Logf:       b.addLog,
 		UserLogf:   b.addLog,
 	}
 
-	cleanup := func() {
-		cancel()
-		b.stopSocksLocked()
-		b.stopDNSLocked()
-		_ = s.Close()
-		b.srv = nil
-		b.lc = nil
-		b.ctx = nil
-		b.cancel = nil
+	// Run s.Start in a goroutine so Stop() can cancel via ctx without holding b.mu,
+	// while still ensuring s.Close never runs concurrently with s.Start.
+	startErrCh := make(chan error, 1)
+	go func() {
+		startErrCh <- b.startServer(s)
+	}()
+
+	select {
+	case err := <-startErrCh:
+		if err != nil {
+			_ = b.closeServer(s)
+			b.addLog("tsnet start failed: %v", err)
+			return err
+		}
+	case <-ctx.Done():
+		go func() {
+			<-startErrCh
+			_ = b.closeServer(s)
+		}()
+		b.addLog("tsnet start cancelled")
+		return ctx.Err()
 	}
 
-	if err := s.Start(); err != nil {
-		cancel()
-		b.addLog("tsnet start failed: %v", err)
+	if err := ctx.Err(); err != nil {
+		_ = b.closeServer(s)
 		return err
 	}
+
 	lc, err := s.LocalClient()
 	if err != nil {
-		cleanup()
+		_ = b.closeServer(s)
 		b.addLog("local client failed: %v", err)
 		return err
 	}
 
-	b.srv = s
-	b.lc = lc
-	b.ctx = ctx
-	b.cancel = cancel
-	b.socksUser = b.cfg.SocksUser
-	b.socksPass = b.cfg.SocksPass
+	b.updatePolicyConfig(cfg.ExitNodeID, cfg.AcceptRoutes)
 
-	b.updatePolicyConfig(b.cfg.ExitNodeID, b.cfg.AcceptRoutes)
-
-	if err := b.applyInitialPrefsLocked(ctx, lc); err != nil {
+	if err := b.applyInitialPrefs(ctx, lc, cfg); err != nil {
+		if ctx.Err() != nil {
+			_ = b.closeServer(s)
+			return ctx.Err()
+		}
 		b.addLog("initial prefs warning: %v", err)
 	}
 
-	if _, err := b.startSocksLocked(b.cfg.SocksPort, b.cfg.SocksUser, b.cfg.SocksPass); err != nil {
-		cleanup()
+	b.mu.Lock()
+	if ctx.Err() != nil || b.ctx != ctx {
+		b.mu.Unlock()
+		_ = b.closeServer(s)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return context.Canceled
+	}
+
+	b.srv = s
+	b.lc = lc
+	b.socksUser = cfg.SocksUser
+	b.socksPass = cfg.SocksPass
+
+	if _, err := b.startSocksLocked(cfg.SocksPort, cfg.SocksUser, cfg.SocksPass); err != nil {
+		b.stopSocksLocked()
+		b.stopDNSLocked()
+		b.srv = nil
+		b.lc = nil
+		b.mu.Unlock()
+		_ = b.closeServer(s)
 		return err
 	}
-	if _, err := b.startDNSLocked(b.cfg.DNSPort); err != nil {
-		cleanup()
+	if _, err := b.startDNSLocked(cfg.DNSPort); err != nil {
+		b.stopSocksLocked()
+		b.stopDNSLocked()
+		b.srv = nil
+		b.lc = nil
+		b.mu.Unlock()
+		_ = b.closeServer(s)
 		return err
 	}
 
 	watchEnd := make(chan struct{})
 	b.watchEnd = watchEnd
+	socksPort := b.socksPort
+	dnsPort := b.dnsPort
+	started = true
+	b.mu.Unlock()
+
 	go b.watchIPNBus(ctx, lc, watchEnd)
 
-	b.addLog("tsnet started (hostname=%s socks=%d dns=%d)", b.cfg.Hostname, b.socksPort, b.dnsPort)
+	b.addLog("tsnet started (hostname=%s socks=%d dns=%d)", cfg.Hostname, socksPort, dnsPort)
 	return nil
 }
 
-func (b *Bridge) applyInitialPrefsLocked(ctx context.Context, lc *local.Client) error {
+func (b *Bridge) applyInitialPrefs(ctx context.Context, lc *local.Client, cfg Config) error {
 	opCtx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
 	mp := &ipn.MaskedPrefs{
@@ -479,8 +569,8 @@ func (b *Bridge) applyInitialPrefsLocked(ctx context.Context, lc *local.Client) 
 		ExitNodeIDSet: true,
 		ExitNodeIPSet: true,
 		Prefs: ipn.Prefs{
-			RouteAll:   b.cfg.AcceptRoutes,
-			ExitNodeID: tailcfg.StableNodeID(b.cfg.ExitNodeID),
+			RouteAll:   cfg.AcceptRoutes,
+			ExitNodeID: tailcfg.StableNodeID(cfg.ExitNodeID),
 		},
 	}
 	_, err := lc.EditPrefs(opCtx, mp)
@@ -493,6 +583,7 @@ func (b *Bridge) Stop() error {
 	cancel := b.cancel
 	b.cancel = nil
 	b.ctx = nil
+	startDone := b.startDone
 	watchEnd := b.watchEnd
 	b.watchEnd = nil
 	b.stopSocksLocked()
@@ -506,9 +597,16 @@ func (b *Bridge) Stop() error {
 		cancel()
 	}
 
+	if startDone != nil {
+		select {
+		case <-startDone:
+		case <-time.After(2 * time.Second):
+		}
+	}
+
 	var closeErr error
 	if srv != nil {
-		closeErr = srv.Close()
+		closeErr = b.closeServer(srv)
 		b.addLog("tsnet stopped")
 	}
 

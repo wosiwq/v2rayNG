@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 	"tailscale.com/net/socks5"
+	"tailscale.com/tsnet"
 )
 
 func TestSocks5Auth(t *testing.T) {
@@ -501,5 +502,115 @@ func TestBridgeLifecycleAndWatchIPNBus(t *testing.T) {
 	}
 	if b.IsRunning() || b.SocksPort() != 0 || b.DNSPort() != 0 {
 		t.Fatalf("bridge not cleanly stopped: running=%v socks=%d dns=%d", b.IsRunning(), b.SocksPort(), b.DNSPort())
+	}
+}
+
+func TestBridgeStartFailureClosesServer(t *testing.T) {
+	cfg := NewConfig()
+	cfg.DataDir = t.TempDir()
+	cfg.Hostname = "v2rayng-fail-start"
+
+	b, err := NewBridge(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	boom := errors.New("synthetic start failure")
+	var closed atomic.Int32
+	b.startServerFn = func(*tsnet.Server) error {
+		return boom
+	}
+	b.closeServerFn = func(*tsnet.Server) error {
+		closed.Add(1)
+		return nil
+	}
+
+	if err := b.Start(); !errors.Is(err, boom) {
+		t.Fatalf("Start() = %v, want %v", err, boom)
+	}
+	if closed.Load() != 1 {
+		t.Fatalf("closeServer called %d times, want 1", closed.Load())
+	}
+	if b.IsRunning() {
+		t.Fatal("bridge should not be running after Start failure")
+	}
+}
+
+func TestBridgeStopCancelsInFlightStart(t *testing.T) {
+	cfg := NewConfig()
+	cfg.DataDir = t.TempDir()
+	cfg.Hostname = "v2rayng-cancel-start"
+
+	b, err := NewBridge(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inStart := make(chan struct{})
+	releaseStart := make(chan struct{})
+	startReturned := atomic.Bool{}
+	closedCh := make(chan struct{}, 1)
+	var closeBeforeStartReturn atomic.Bool
+
+	b.startServerFn = func(*tsnet.Server) error {
+		close(inStart)
+		<-releaseStart
+		startReturned.Store(true)
+		return nil
+	}
+	b.closeServerFn = func(*tsnet.Server) error {
+		if !startReturned.Load() {
+			closeBeforeStartReturn.Store(true)
+		}
+		closedCh <- struct{}{}
+		return nil
+	}
+
+	startErrCh := make(chan error, 1)
+	go func() {
+		startErrCh <- b.Start()
+	}()
+
+	select {
+	case <-inStart:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Start to enter startServer")
+	}
+
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- b.Stop()
+	}()
+
+	select {
+	case err := <-startErrCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Start() after Stop() = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Start() was not interrupted by Stop()")
+	}
+
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("Stop() = %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop() blocked on in-flight Start()")
+	}
+
+	close(releaseStart)
+
+	select {
+	case <-closedCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for deferred server Close after Start returned")
+	}
+	if closeBeforeStartReturn.Load() {
+		t.Fatal("Close ran concurrently with Start")
+	}
+	if b.IsRunning() {
+		t.Fatal("bridge should not be running after cancelled Start")
 	}
 }

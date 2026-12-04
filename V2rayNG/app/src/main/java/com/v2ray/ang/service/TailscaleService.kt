@@ -2,6 +2,7 @@ package com.v2ray.ang.service
 
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -99,17 +100,41 @@ class TailscaleService : Service() {
         val cmd = TailscaleIpc.parseCommand(intent)
         if (cmd == null) {
             LogUtil.w(AppConfig.TAG, "tailscale service ignored unknown command action=${intent.action}")
-            if (stickyReady && runtime.isRunning()) return START_STICKY
-            if (startJob?.isActive != true) {
+            if (stickyReady && runtime.isRunning() && !stopping.get()) return START_STICKY
+            if (!stopping.get() && startJob?.isActive != true) {
                 NotificationHelper.stopForeground(this)
                 stopSelfResult(startId)
             }
             return START_NOT_STICKY
         }
 
+        if (cmd == Command.Start) return handleStart(startId)
+        if (cmd == Command.Stop) return handleStop()
+
+        when (
+            decideNonStartCommandAction(
+                isRunning = runtime.isRunning(),
+                isStarting = startJob?.isActive == true,
+                isStopping = stopping.get(),
+            )
+        ) {
+            IdleCommandAction.REPLY_AND_STOP -> {
+                replyWhileNotRunning(cmd)
+                NotificationHelper.stopForeground(this)
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+
+            IdleCommandAction.REPLY_ONLY -> {
+                replyWhileNotRunning(cmd)
+                return START_NOT_STICKY
+            }
+
+            IdleCommandAction.PROCEED -> Unit
+        }
+
         return when (cmd) {
-            Command.Start -> handleStart(startId)
-            Command.Stop -> handleStop(startId)
+            Command.Start, Command.Stop -> currentStickyMode()
             Command.RequestState -> {
                 TailscaleIpc.broadcastState(this, runtime.currentState())
                 currentStickyMode()
@@ -169,6 +194,21 @@ class TailscaleService : Service() {
         }
     }
 
+    private fun replyWhileNotRunning(cmd: Command) {
+        when (cmd) {
+            is Command.Ping -> TailscaleIpc.broadcastPing(
+                this,
+                cmd.requestId,
+                ok = false,
+                text = getString(R.string.tailscale_svc_not_running),
+            )
+
+            is Command.RequestLogs -> TailscaleIpc.broadcastLogs(this, cmd.requestId, "")
+            else -> Unit
+        }
+        TailscaleIpc.broadcastState(this, runtime.currentState())
+    }
+
     private fun handleStart(startId: Int): Int {
         if (stickyReady && runtime.isRunning()) {
             TailscaleIpc.broadcastState(this, runtime.currentState())
@@ -182,22 +222,29 @@ class TailscaleService : Service() {
             val started = runtime.start()
             if (!started || stopping.get()) {
                 stickyReady = false
-                if (!started) {
+                if (!stopping.get()) {
                     // Keep the ERROR state already broadcast by runtime.start(), but ensure full cleanup.
                     runtime.stop(emitOff = false)
+                    NotificationHelper.stopForeground(this@TailscaleService)
+                    stopSelfResult(startId)
                 }
-                NotificationHelper.stopForeground(this@TailscaleService)
-                stopSelfResult(startId)
                 return@launch
             }
             stickyReady = true
-            // Re-dispatch START after setup completes so Android only marks a ready instance START_STICKY.
-            TailscaleIpc.sendCommand(this@TailscaleService, Command.Start)
+            // Service is already in foreground; re-deliver START with startService to transition to START_STICKY.
+            val redeliver = Intent(TailscaleIpc.ACTION_CMD)
+                .setComponent(ComponentName(this@TailscaleService, TailscaleService::class.java))
+                .putExtra(TailscaleIpc.EXTRA_CMD, TailscaleIpc.CMD_START)
+            try {
+                startService(redeliver)
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "tailscale service sticky redeliver failed", e)
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun handleStop(startId: Int): Int {
+    private fun handleStop(): Int {
         stopping.set(true)
         stickyReady = false
         startJob?.cancel()
@@ -205,8 +252,10 @@ class TailscaleService : Service() {
         updateNotification(getString(R.string.tailscale_svc_stopping))
         scope.launch {
             runtime.stop(emitOff = true)
-            NotificationHelper.stopForeground(this@TailscaleService)
-            stopSelfResult(startId)
+            if (stopping.get()) {
+                NotificationHelper.stopForeground(this@TailscaleService)
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -290,4 +339,20 @@ class TailscaleService : Service() {
         }
         super.onDestroy()
     }
+}
+
+internal enum class IdleCommandAction {
+    PROCEED,
+    REPLY_AND_STOP,
+    REPLY_ONLY,
+}
+
+internal fun decideNonStartCommandAction(
+    isRunning: Boolean,
+    isStarting: Boolean,
+    isStopping: Boolean,
+): IdleCommandAction = when {
+    isStopping -> IdleCommandAction.REPLY_ONLY
+    isRunning || isStarting -> IdleCommandAction.PROCEED
+    else -> IdleCommandAction.REPLY_AND_STOP
 }

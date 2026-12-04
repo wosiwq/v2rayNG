@@ -137,8 +137,11 @@ class TailscaleStatusParseTest {
         val domains = TailscaleStatusParser.extractAutoDomains(snap)
         assertTrue("domain:tail1234.ts.net" in domains)
         assertTrue("full:phone" in domains)
-        assertTrue("full:alpha.tail1234.ts.net" in domains)
+        assertFalse("full:alpha.tail1234.ts.net" in domains)
+        assertFalse("full:exit-box.tail1234.ts.net" in domains)
+        assertFalse("full:zeta.tail1234.ts.net" in domains)
         assertTrue("full:alpha" in domains)
+        assertTrue("full:exit-box" in domains)
         assertTrue("full:zeta" in domains)
 
         assertEquals(
@@ -149,6 +152,54 @@ class TailscaleStatusParseTest {
             emptyList<String>(),
             TailscaleStatusParser.extractAcceptedRoutes(snap, acceptRoutes = false),
         )
+    }
+
+    @Test
+    fun extractAutoDomainsKeepsExternalDnsAndFiltersMagicDnsSuffixCaseInsensitively() {
+        val snap = TailscaleStatusParser.parseSnapshot(runningJson).copy(
+            magicDnsSuffix = "Tail1234.TS.Net",
+            peers = listOf(
+                TailscalePeerUi(
+                    id = "p-same",
+                    name = "NAS",
+                    dnsName = "NAS.TAIL1234.TS.NET.",
+                    os = "linux",
+                    ipv4 = "100.64.0.10",
+                    ipv6 = "",
+                    online = true,
+                    lastSeenMs = 0,
+                    exitNodeCapable = false,
+                    subnetRoutes = emptyList(),
+                    connection = "direct",
+                    clientVersion = "",
+                ),
+                TailscalePeerUi(
+                    id = "p-ext",
+                    name = "shared",
+                    dnsName = "shared.other.example.",
+                    os = "linux",
+                    ipv4 = "100.64.0.11",
+                    ipv6 = "",
+                    online = true,
+                    lastSeenMs = 0,
+                    exitNodeCapable = false,
+                    subnetRoutes = emptyList(),
+                    connection = "direct",
+                    clientVersion = "",
+                ),
+            ),
+        )
+
+        val domains = TailscaleStatusParser.extractAutoDomains(snap)
+        assertTrue("domain:tail1234.ts.net" in domains)
+        assertTrue("full:nas" in domains)
+        assertFalse("full:nas.tail1234.ts.net" in domains)
+        assertTrue("full:shared" in domains)
+        assertTrue("full:shared.other.example" in domains)
+
+        val noSuffixDomains = TailscaleStatusParser.extractAutoDomains(snap.copy(magicDnsSuffix = ""))
+        assertTrue("full:nas.tail1234.ts.net" in noSuffixDomains)
+        assertTrue("full:shared.other.example" in noSuffixDomains)
     }
 
     @Test

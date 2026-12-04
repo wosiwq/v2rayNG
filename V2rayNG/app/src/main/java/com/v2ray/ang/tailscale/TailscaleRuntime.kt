@@ -3,7 +3,7 @@ package com.v2ray.ang.tailscale
 import android.content.Context
 import android.os.Build
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +40,9 @@ internal class TailscaleRuntime(
 
     @Volatile
     private var bridge: Bridge? = null
+
+    @Volatile
+    private var startingBridge: Bridge? = null
 
     @Volatile
     private var lastState: TailscaleUiState = TailscaleUiState(phase = Phase.OFF)
@@ -100,6 +103,7 @@ internal class TailscaleRuntime(
 
             val b = Tsbridge.newBridge(cfg)
             created = b
+            startingBridge = b
             b.setStateCallback(StateCallback { stateJson ->
                 if (stateJson.isNullOrBlank() || stopping.get()) return@StateCallback
                 scope.launch(Dispatchers.IO) {
@@ -109,7 +113,21 @@ internal class TailscaleRuntime(
                 }
             })
 
+            if (stopping.get()) {
+                observer.unregister()
+                return false
+            }
+
             b.start()
+            if (stopping.get()) {
+                observer.unregister()
+                try {
+                    b.stop()
+                } catch (cleanup: Throwable) {
+                    LogUtil.w(AppConfig.TAG, "tailscale runtime post-start cancel cleanup failed", cleanup)
+                }
+                return false
+            }
             bridge = b
             networkObserver = observer
             appliedSettings = settings
@@ -125,9 +143,14 @@ internal class TailscaleRuntime(
             }
             true
         } catch (t: Throwable) {
+            val cancelledByStop = stopping.get()
             val code = TailscaleStatusParser.classifyError(t)
             val detail = TailscaleIpc.redactLogs(t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName)
-            LogUtil.e(AppConfig.TAG, "tailscale runtime start failed code=$code", t)
+            if (cancelledByStop) {
+                LogUtil.i(AppConfig.TAG, "tailscale runtime start cancelled by stop")
+            } else {
+                LogUtil.e(AppConfig.TAG, "tailscale runtime start failed code=$code", t)
+            }
             observer?.unregister()
             networkObserver = null
             try {
@@ -137,17 +160,21 @@ internal class TailscaleRuntime(
             }
             bridge = null
             appliedSettings = null
-            publishState(
-                TailscaleUiState(
-                    phase = Phase.ERROR,
-                    error = code,
-                    errorDetail = detail,
-                    hostname = settings.hostname,
-                    exitNodeId = settings.exitNodeId,
-                    exitNodeStatus = if (settings.exitNodeId.isNotEmpty()) ExitNodeStatus.UNAVAILABLE else ExitNodeStatus.NONE,
+            if (!cancelledByStop) {
+                publishState(
+                    TailscaleUiState(
+                        phase = Phase.ERROR,
+                        error = code,
+                        errorDetail = detail,
+                        hostname = settings.hostname,
+                        exitNodeId = settings.exitNodeId,
+                        exitNodeStatus = if (settings.exitNodeId.isNotEmpty()) ExitNodeStatus.UNAVAILABLE else ExitNodeStatus.NONE,
+                    )
                 )
-            )
+            }
             false
+        } finally {
+            startingBridge = null
         }
     }
 
@@ -155,6 +182,10 @@ internal class TailscaleRuntime(
         stopping.set(true)
         coreReloadJob?.cancel()
         coreReloadJob = null
+        startingBridge?.let { b ->
+            runCatching { b.stop() }
+                .onFailure { LogUtil.w(AppConfig.TAG, "tailscale runtime cancel-starting failed", it) }
+        }
         lifecycleMutex.withLock {
             stopLocked(emitOff)
         }
@@ -380,8 +411,10 @@ internal class TailscaleRuntime(
             delay(CORE_RELOAD_DEBOUNCE_MS)
             if (stopping.get()) return@launch
             try {
-                LauncherManager.restartService(appContext)
-                LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
+                val reloaded = CoreServiceManager.reloadCoreIfRunning(reason)
+                if (reloaded) {
+                    LogUtil.i(AppConfig.TAG, "tailscale runtime core-reload reason=$reason")
+                }
             } catch (e: Exception) {
                 LogUtil.w(AppConfig.TAG, "tailscale runtime core-reload reason=$reason failed", e)
             }
