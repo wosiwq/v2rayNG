@@ -217,6 +217,15 @@ class TailscaleStatusParseTest {
     }
 
     @Test
+    fun hostnameBeforeLoginUsesConfiguredName() {
+        val snap = TailscaleStatusParser.parseSnapshot("""{"backendState":"NeedsLogin","hostname":"localhost"}""")
+        assertEquals("Pixel 9", TailscaleStatusParser.toUiState(snap, "", fallbackHostname = "Pixel 9").hostname)
+        assertEquals("localhost", TailscaleStatusParser.toUiState(snap, "").hostname)
+        val registered = snap.copy(backendState = "Running", selfIpv4 = "100.64.0.7", hostname = "pixel-9")
+        assertEquals("pixel-9", TailscaleStatusParser.toUiState(registered, "", fallbackHostname = "Pixel 9").hostname)
+    }
+
+    @Test
     fun classifiesErrorsCorrectly() {
         assertEquals(
             ErrorCode.PORT_IN_USE,

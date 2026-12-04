@@ -111,6 +111,13 @@ object TailscaleStatusParser {
         )
     }
 
+    // Before login there is no netmap, so Self.HostName is the OS hostname ("localhost" on Android)
+    // rather than the name the node will register with.
+    private fun displayHostname(snapshot: TailscaleBridgeSnapshot, fallbackHostname: String): String {
+        val registered = snapshot.selfIpv4.isNotBlank() || snapshot.selfIpv6.isNotBlank()
+        return if (registered) snapshot.hostname.ifBlank { fallbackHostname } else fallbackHostname.ifBlank { snapshot.hostname }
+    }
+
     fun toUiState(
         snapshot: TailscaleBridgeSnapshot,
         desiredExitNodeId: String,
@@ -140,7 +147,7 @@ object TailscaleStatusParser {
             error = errorCode,
             errorDetail = safeDetail,
             authUrl = snapshot.authUrl.takeIf { it.isNotBlank() && phase != Phase.RUNNING },
-            hostname = snapshot.hostname.ifBlank { fallbackHostname },
+            hostname = displayHostname(snapshot, fallbackHostname),
             account = snapshot.account,
             tailnet = snapshot.tailnet,
             selfIpv4 = snapshot.selfIpv4,
