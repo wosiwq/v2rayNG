@@ -187,11 +187,15 @@ object TailscaleConfigInjector {
     private fun isProtectedDirectOrBlockedRule(rule: V2rayConfig.RoutingBean.RulesBean): Boolean {
         if (rule.outboundTag == AppConfig.TAG_BLOCKED) return true
         if (rule.outboundTag != AppConfig.TAG_DIRECT) return false
-        return rule.ip.orEmpty().any { ip ->
+        val privateIp = rule.ip.orEmpty().any { ip ->
             ip == AppConfig.GEOIP_PRIVATE ||
                 ip.endsWith(":private") ||
                 ip in PRIVATE_CIDRS
         }
+        val privateDomain = rule.domain.orEmpty().any { domain ->
+            domain == AppConfig.GEOSITE_PRIVATE || domain.endsWith(":private")
+        }
+        return privateIp || privateDomain
     }
 
     private val PRIVATE_CIDRS = setOf(

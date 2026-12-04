@@ -281,6 +281,22 @@ class TailscaleConfigInjectorTest {
     }
 
     @Test
+    fun routeAllKeepsBundledPrivateIpAndDomainRulesBeforeCatchAll() {
+        val first = userRule("first")
+        val privateIp = RulesBean(ip = listOf("ext:geoip-only-cn-private.dat:private"), outboundTag = "direct")
+        val privateDomain = RulesBean(domain = listOf("geosite:private"), outboundTag = "direct")
+        val cfg = config(rules = listOf(first, privateDomain, privateIp))
+
+        TailscaleConfigInjector.inject(cfg, options(routeAll = true))
+
+        val rules = cfg.routing.rules
+        assertEquals(privateDomain, rules[3])
+        assertEquals(privateIp, rules[4])
+        assertEquals("tcp,udp", rules[5].network)
+        assertEquals(first, rules[6])
+    }
+
+    @Test
     fun tailscaleDnsRulePrecedesDnsModuleProxyRule() {
         val dnsModuleRule = RulesBean(
             inboundTag = arrayListOf("dns-module"),
