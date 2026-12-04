@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Sign out of Tailscale? The node keeps running but needs a new login.</string>
     <string name="tailscale_error">Error: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">OS</string>
+    <string name="tailscale_rx_tx">RX / TX</string>
+    <string name="tailscale_yes">Yes</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">B</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">Running</string>
+    <string name="tailscale_state_needs_login">Needs login</string>
+    <string name="tailscale_state_needs_machine_auth">Needs machine authentication</string>
+    <string name="tailscale_state_starting">Starting</string>
+    <string name="tailscale_state_stopped">Stopped</string>
+    <string name="tailscale_state_unknown">Unknown</string>
+    <string name="tailscale_unknown_error">Unknown error</string>
 </resources>

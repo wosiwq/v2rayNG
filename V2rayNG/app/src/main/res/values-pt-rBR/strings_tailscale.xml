@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Sair do Tailscale? O nó continua em execução, mas precisa de um novo login.</string>
     <string name="tailscale_error">Erro: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">Sistema</string>
+    <string name="tailscale_rx_tx">Recebido / Enviado</string>
+    <string name="tailscale_yes">Sim</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">B</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">Em execução</string>
+    <string name="tailscale_state_needs_login">Login necessário</string>
+    <string name="tailscale_state_needs_machine_auth">Autenticação do dispositivo necessária</string>
+    <string name="tailscale_state_starting">Iniciando</string>
+    <string name="tailscale_state_stopped">Parado</string>
+    <string name="tailscale_state_unknown">Desconhecido</string>
+    <string name="tailscale_unknown_error">Erro desconhecido</string>
 </resources>

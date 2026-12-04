@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.enums.NotificationChannelType
 import com.v2ray.ang.helper.NotificationHelper
@@ -15,7 +16,6 @@ import com.v2ray.ang.tailscale.TailscaleSettings
 import com.v2ray.ang.tailscale.TailscaleStatus
 import com.v2ray.ang.ui.mobile.TailscaleActivity
 import com.v2ray.ang.util.LogUtil
-import com.v2ray.ang.AppConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +24,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * Keeps the userspace Tailscale node alive while it is enabled, independent of
@@ -45,7 +47,7 @@ class TailscaleService : Service() {
             try {
                 start(context)
             } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "TailscaleService: start failed: ${e.message}")
+                LogUtil.w(AppConfig.TAG, "tailscale start service-dispatch failed", e)
             }
         }
 
@@ -53,7 +55,8 @@ class TailscaleService : Service() {
             val intent = Intent(context, TailscaleService::class.java).setAction(ACTION_STOP)
             try {
                 context.startService(intent)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "tailscale stop service-dispatch failed", e)
                 context.stopService(Intent(context, TailscaleService::class.java))
             }
         }
@@ -62,6 +65,8 @@ class TailscaleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var workJob: Job? = null
     private var lastNotificationText: String? = null
+    @Volatile
+    private var stickyReady = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,37 +82,52 @@ class TailscaleService : Service() {
         lastNotificationText = starting
 
         if (intent?.action == ACTION_STOP) {
+            stickyReady = false
             workJob?.cancel()
             scope.launch {
                 TailscaleManager.stop()
                 NotificationHelper.stopForeground(this@TailscaleService)
-                stopSelf()
+                stopSelfResult(startId)
             }
             return START_NOT_STICKY
         }
 
         if (workJob?.isActive != true) {
-            workJob = scope.launch { runBridgeLoop() }
+            workJob = scope.launch { runBridgeLoop(startId) }
         }
-        return START_STICKY
+        // The first command is non-sticky until setup has completed. A second
+        // explicit command is sent after readiness so Android only restarts a
+        // service that owns its native node and loopback listeners.
+        return if (stickyReady && TailscaleManager.isStarted()) START_STICKY else START_NOT_STICKY
     }
 
-    private suspend fun runBridgeLoop() {
+    private suspend fun runBridgeLoop(startId: Int) {
         val started = TailscaleManager.start(this)
         if (!started) {
+            stickyReady = false
             updateNotification(
                 getString(
                     R.string.tailscale_service_error,
-                    TailscaleManager.lastError ?: "unknown"
+                    TailscaleManager.lastError ?: getString(R.string.tailscale_unknown_error)
                 )
             )
-            LogUtil.e(AppConfig.TAG, "TailscaleService: bridge failed to start")
+            LogUtil.e(AppConfig.TAG, "tailscale start service-bridge failed", RuntimeException(TailscaleManager.lastError ?: "unknown error"))
+            TailscaleManager.stop()
+            NotificationHelper.stopForeground(this@TailscaleService)
+            stopSelfResult(startId)
             return
         }
-        updateForStatus(TailscaleManager.refreshStatus())
+        stickyReady = true
+        updateForStatus(TailscaleManager.refreshStatus(this))
+        // Return START_STICKY on the next command, after setup and resources are ready.
+        try {
+            startService(Intent(this, TailscaleService::class.java).setAction(ACTION_START))
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "tailscale start sticky-dispatch failed", e)
+        }
         while (scope.isActive) {
             delay(5000)
-            updateForStatus(TailscaleManager.refreshStatus())
+            updateForStatus(TailscaleManager.refreshStatus(this))
         }
     }
 
@@ -151,9 +171,22 @@ class TailscaleService : Service() {
 
     override fun onDestroy() {
         workJob?.cancel()
-        scope.cancel()
-        // The bridge lives in this process; never leave an orphan node behind.
-        TailscaleManager.stop()
+        stickyReady = false
+        // Android invokes onDestroy on the main thread. Run native shutdown in
+        // this service-owned IO scope and wait at most five seconds to preserve
+        // teardown ordering without allowing a leaked node to block destruction.
+        val stopJob = scope.launch {
+            withTimeout(5_000L) { TailscaleManager.stop() }
+        }
+        try {
+            runBlocking(Dispatchers.IO) {
+                withTimeout(5_000L) { stopJob.join() }
+            }
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "tailscale stop destroy-timeout", e)
+        } finally {
+            scope.cancel()
+        }
         super.onDestroy()
     }
 }

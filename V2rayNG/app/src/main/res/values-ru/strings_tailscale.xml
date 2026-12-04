@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Выйти из Tailscale? Узел продолжит работать, но потребуется новый вход.</string>
     <string name="tailscale_error">Ошибка: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">ОС</string>
+    <string name="tailscale_rx_tx">Получено / отправлено</string>
+    <string name="tailscale_yes">Да</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">Б</string>
+    <string name="tailscale_bytes_kb">КБ</string>
+    <string name="tailscale_bytes_mb">МБ</string>
+    <string name="tailscale_bytes_gb">ГБ</string>
+    <string name="tailscale_bytes_tb">ТБ</string>
+    <string name="tailscale_state_running">Работает</string>
+    <string name="tailscale_state_needs_login">Требуется вход</string>
+    <string name="tailscale_state_needs_machine_auth">Требуется подтверждение устройства</string>
+    <string name="tailscale_state_starting">Запуск</string>
+    <string name="tailscale_state_stopped">Остановлено</string>
+    <string name="tailscale_state_unknown">Неизвестно</string>
+    <string name="tailscale_unknown_error">Неизвестная ошибка</string>
 </resources>

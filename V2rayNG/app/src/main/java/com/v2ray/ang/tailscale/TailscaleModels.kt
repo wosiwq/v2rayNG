@@ -3,7 +3,9 @@ package com.v2ray.ang.tailscale
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
-/** A tailnet peer, parsed from the JSON returned by the Go tsnet bridge. */
+/** Localized labels for backend states. */
+enum class TailscaleState { RUNNING, NEEDS_LOGIN, NEEDS_MACHINE_AUTH, STARTING, STOPPED, UNKNOWN }
+
 data class TailscalePeer(
     val id: String,
     val hostName: String,
@@ -37,18 +39,19 @@ data class TailscaleStatus(
     val peers: List<TailscalePeer>,
     val exitNodeId: String,
     val exitNodeName: String,
+    val subnetRoutes: List<String>,
 ) {
     val isRunning: Boolean get() = backendState == "Running"
     val needsLogin: Boolean get() = backendState == "NeedsLogin" || backendState == "NeedsMachineAuth"
     val isStopped: Boolean get() = backendState == "Stopped" || backendState == "NoState"
 
-    fun stateLabel(): String = when (backendState) {
-        "Running" -> "Running"
-        "NeedsLogin" -> "NeedsLogin"
-        "NeedsMachineAuth" -> "NeedsMachineAuth"
-        "Starting" -> "Starting"
-        "Stopped" -> "Stopped"
-        else -> backendState.ifBlank { "Unknown" }
+    fun stateLabel(): TailscaleState = when (backendState) {
+        "Running" -> TailscaleState.RUNNING
+        "NeedsLogin" -> TailscaleState.NEEDS_LOGIN
+        "NeedsMachineAuth" -> TailscaleState.NEEDS_MACHINE_AUTH
+        "Starting" -> TailscaleState.STARTING
+        "Stopped", "NoState" -> TailscaleState.STOPPED
+        else -> TailscaleState.UNKNOWN
     }
 
     companion object {
@@ -101,9 +104,24 @@ data class TailscaleStatus(
             val user = users[userId.toString()]
 
             val peers = mutableListOf<TailscalePeer>()
+            val subnetRoutes = linkedSetOf<String>()
             root.obj("Peer")?.entrySet()?.forEach { (key, value) ->
-                if (value.isJsonObject) peers += peerFrom(key, value.asJsonObject, users)
+                if (value.isJsonObject) {
+                    val peer = value.asJsonObject
+                    peers += peerFrom(key, peer, users)
+                    val primaryRoutes = peer.strings("PrimaryRoutes")
+                    if (primaryRoutes.isNotEmpty()) {
+                        subnetRoutes += primaryRoutes
+                    } else {
+                        val peerIps = peer.strings("TailscaleIPs").map { "$it/32" } +
+                            peer.strings("TailscaleIPs").map { "$it/128" }
+                        subnetRoutes += peer.strings("AllowedIPs").filter { route ->
+                            route !in peerIps && route !in listOf("0.0.0.0/0", "::/0")
+                        }
+                    }
+                }
             }
+            subnetRoutes += root.strings("PrimaryRoutes")
             val exitNodeId = root.obj("ExitNodeStatus")?.str("ID").orEmpty()
             val exitNodeName = peers.firstOrNull { it.exitNode }?.hostName.orEmpty()
 
@@ -125,6 +143,7 @@ data class TailscaleStatus(
                 ),
                 exitNodeId = exitNodeId,
                 exitNodeName = exitNodeName,
+                subnetRoutes = subnetRoutes.filter { it.contains('/') }.sorted(),
             )
         }
     }

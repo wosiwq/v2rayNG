@@ -34,6 +34,7 @@ import (
 	"tailscale.com/ipn/store"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
+	"tailscale.com/version"
 )
 
 const (
@@ -534,7 +535,7 @@ func (b *Bridge) Ping(host string) (string, error) {
 
 // Version returns the embedded tailscale client version.
 func (b *Bridge) Version() string {
-	return "tailscale-tsnet/1.107"
+	return "tailscale-tsnet/" + version.Short()
 }
 
 // ---------------------------------------------------------------------------

@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Tailscale থেকে সাইন আউট করবেন? নোড চলতে থাকবে, কিন্তু নতুন করে লগইন করতে হবে।</string>
     <string name="tailscale_error">ত্রুটি: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">অপারেটিং সিস্টেম</string>
+    <string name="tailscale_rx_tx">গ্রহণ / প্রেরণ</string>
+    <string name="tailscale_yes">হ্যাঁ</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">বাইট</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">চলছে</string>
+    <string name="tailscale_state_needs_login">সাইন ইন প্রয়োজন</string>
+    <string name="tailscale_state_needs_machine_auth">ডিভাইস যাচাই প্রয়োজন</string>
+    <string name="tailscale_state_starting">শুরু হচ্ছে</string>
+    <string name="tailscale_state_stopped">বন্ধ</string>
+    <string name="tailscale_state_unknown">অজানা</string>
+    <string name="tailscale_unknown_error">অজানা ত্রুটি</string>
 </resources>

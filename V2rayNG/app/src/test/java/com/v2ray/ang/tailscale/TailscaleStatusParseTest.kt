@@ -31,7 +31,9 @@ class TailscaleStatusParseTest {
               "TailscaleIPs": ["100.64.0.9"],
               "Online": false,
               "UserID": 42,
-              "LastSeen": "2026-12-01T00:00:00Z"
+              "LastSeen": "2026-12-01T00:00:00Z",
+              "PrimaryRoutes": ["192.168.50.0/24"],
+              "AllowedIPs": ["100.64.0.9/32", "192.168.50.0/24"]
             },
             "nodekey:bbb": {
               "ID": "n-exit",
@@ -72,7 +74,7 @@ class TailscaleStatusParseTest {
         assertTrue(s.isRunning)
         assertFalse(s.needsLogin)
         assertFalse(s.isStopped)
-        assertEquals("Running", s.stateLabel())
+        assertEquals(TailscaleState.RUNNING, s.stateLabel())
         assertEquals(listOf("100.64.0.1", "fd7a:115c:a1e0::1"), s.tailscaleIps)
         assertEquals("tail1234.ts.net", s.magicDnsSuffix)
         assertEquals("phone", s.hostName)
@@ -81,6 +83,7 @@ class TailscaleStatusParseTest {
         assertEquals("Me", s.displayName)
         assertEquals("https://pic/me", s.profilePicUrl)
         assertEquals(listOf("warn one", "warn two"), s.health)
+        assertEquals(listOf("192.168.50.0/24"), s.subnetRoutes)
     }
 
     @Test
@@ -150,7 +153,7 @@ class TailscaleStatusParseTest {
         assertTrue(s.needsLogin)
         assertFalse(s.isRunning)
         assertEquals("https://login.tailscale.com/a/xyz", s.authUrl)
-        assertEquals("NeedsLogin", s.stateLabel())
+        assertEquals(TailscaleState.NEEDS_LOGIN, s.stateLabel())
     }
 
     @Test

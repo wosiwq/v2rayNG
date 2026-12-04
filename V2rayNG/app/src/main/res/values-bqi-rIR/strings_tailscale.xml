@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">ز Tailscale در اخۊی؟ گره هنی کار اکنه، ولی دووارته باید وارد وابین.</string>
     <string name="tailscale_error">ختا: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">سیستم‌عامل</string>
+    <string name="tailscale_rx_tx">دریافت / ارسال</string>
+    <string name="tailscale_yes">بله</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">بایت</string>
+    <string name="tailscale_bytes_kb">کیلوبایت</string>
+    <string name="tailscale_bytes_mb">مگابایت</string>
+    <string name="tailscale_bytes_gb">گیگابایت</string>
+    <string name="tailscale_bytes_tb">ترابایت</string>
+    <string name="tailscale_state_running">در حال اجرا</string>
+    <string name="tailscale_state_needs_login">نیازمند ورود</string>
+    <string name="tailscale_state_needs_machine_auth">نیازمند تأیید دستگاه</string>
+    <string name="tailscale_state_starting">در حال شروع</string>
+    <string name="tailscale_state_stopped">متوقف</string>
+    <string name="tailscale_state_unknown">نامشخص</string>
+    <string name="tailscale_unknown_error">خطای نامشخص</string>
 </resources>

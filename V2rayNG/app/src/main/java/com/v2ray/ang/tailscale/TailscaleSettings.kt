@@ -20,6 +20,7 @@ object TailscaleSettings {
     const val PREF_ACCEPT_ROUTES = "pref_tailscale_accept_routes"
     const val PREF_ROUTE_ALL = "pref_tailscale_route_all"
     const val PREF_DOMAINS = "pref_tailscale_domains"
+    const val PREF_ROUTES = "pref_tailscale_routes"
     const val PREF_CONTROL_URL = "pref_tailscale_control_url"
 
     const val SOCKS_PORT_DEFAULT = 11808
@@ -77,5 +78,23 @@ object TailscaleSettings {
 
     fun saveDomains(domains: List<String>) {
         MmkvManager.encodeSettings(PREF_DOMAINS, JsonUtil.toJson(domains.distinct()))
+    }
+
+    fun getRoutes(): List<String> {
+        val raw = MmkvManager.decodeSettingsString(PREF_ROUTES).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val element = JsonParser.parseString(raw)
+            if (!element.isJsonArray) return emptyList()
+            element.asJsonArray.mapNotNull { value ->
+                value.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+            }.distinct().sorted()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveRoutes(routes: List<String>) {
+        MmkvManager.encodeSettings(PREF_ROUTES, JsonUtil.toJson(routes.distinct().sorted()))
     }
 }

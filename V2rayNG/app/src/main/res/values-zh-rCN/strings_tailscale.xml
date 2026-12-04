@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">退出 Tailscale 登录？节点仍会运行，但需要重新登录。</string>
     <string name="tailscale_error">错误：%1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">系统</string>
+    <string name="tailscale_rx_tx">接收 / 发送</string>
+    <string name="tailscale_yes">是</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">字节</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">运行中</string>
+    <string name="tailscale_state_needs_login">需要登录</string>
+    <string name="tailscale_state_needs_machine_auth">需要设备认证</string>
+    <string name="tailscale_state_starting">启动中</string>
+    <string name="tailscale_state_stopped">已停止</string>
+    <string name="tailscale_state_unknown">未知</string>
+    <string name="tailscale_unknown_error">未知错误</string>
 </resources>

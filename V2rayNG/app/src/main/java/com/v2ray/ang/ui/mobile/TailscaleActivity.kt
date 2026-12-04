@@ -57,6 +57,7 @@ import com.v2ray.ang.service.TailscaleService
 import com.v2ray.ang.tailscale.TailscaleManager
 import com.v2ray.ang.tailscale.TailscalePeer
 import com.v2ray.ang.tailscale.TailscaleStatus
+import com.v2ray.ang.tailscale.TailscaleState
 import com.v2ray.ang.ui.mobile.base.BaseComponentActivity
 import com.v2ray.ang.ui.mobile.compose.AppTopBar
 import com.v2ray.ang.ui.mobile.compose.ItemDivider
@@ -72,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class TailscaleActivity : BaseComponentActivity() {
     @Composable
@@ -109,7 +111,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
     var controlUrl by remember { mutableStateOf(TailscaleSettings.getControlUrl()) }
 
     suspend fun refresh() {
-        val s = withContext(Dispatchers.IO) { TailscaleManager.refreshStatus() }
+        val s = withContext(Dispatchers.IO) { TailscaleManager.refreshStatus(context) }
         if (s != null) status = s
         error = TailscaleManager.lastError
     }
@@ -359,7 +361,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                         onCheckedChange = { checked ->
                             acceptRoutes = checked
                             scope.launch(Dispatchers.IO) {
-                                TailscaleManager.setAcceptRoutes(checked)
+                                TailscaleManager.setAcceptRoutes(checked, context)
                             }
                         }
                     )
@@ -434,7 +436,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                             )
                         ) {
                             Text(
-                                text = logs.ifBlank { "—" },
+                                text = logs.ifBlank { stringResource(R.string.tailscale_empty) },
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = FontFamily.Monospace
                                 ),
@@ -458,7 +460,7 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
                     showLogout = false
                     scope.launch {
                         busy = true
-                        withContext(Dispatchers.IO) { TailscaleManager.logout() }
+                        withContext(Dispatchers.IO) { TailscaleManager.logout(context) }
                         refresh()
                         busy = false
                     }
@@ -473,22 +475,30 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
     }
 
     selectedPeer?.let { peer ->
+        val pendingText = stringResource(R.string.tailscale_pending)
+        val notRunningText = stringResource(R.string.tailscale_not_running)
         AlertDialog(
             onDismissRequest = { selectedPeer = null },
             title = { Text(peer.hostName.ifBlank { peer.dnsName }) },
             text = {
                 Column {
                     DetailLine(stringResource(R.string.tailscale_device_name), peer.hostName)
-                    DetailLine("DNS", peer.dnsName)
-                    DetailLine("OS", peer.os)
+                    DetailLine(stringResource(R.string.tailscale_dns), peer.dnsName)
+                    DetailLine(stringResource(R.string.tailscale_os), peer.os)
                     DetailLine(stringResource(R.string.tailscale_ip), peer.ips.joinToString(", "))
                     DetailLine(
                         stringResource(R.string.tailscale_account),
                         peer.loginName
                     )
-                    DetailLine("RX / TX", "${formatBytes(peer.rxBytes)} / ${formatBytes(peer.txBytes)}")
+                    DetailLine(
+                        stringResource(R.string.tailscale_rx_tx),
+                        "${formatBytes(peer.rxBytes)} / ${formatBytes(peer.txBytes)}"
+                    )
                     if (peer.exitNodeOption) {
-                        DetailLine(stringResource(R.string.tailscale_exit_node), "✓")
+                        DetailLine(
+                            stringResource(R.string.tailscale_exit_node),
+                            stringResource(R.string.tailscale_yes)
+                        )
                     }
                     pingResult?.let {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -499,10 +509,10 @@ fun TailscaleScreen(onBackClick: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        pingResult = "…"
+                        pingResult = pendingText
                         pingResult = withContext(Dispatchers.IO) {
                             TailscaleManager.ping(peer.ips.firstOrNull() ?: peer.hostName)
-                        }
+                        }.ifBlank { notRunningText }
                     }
                 }) { Text(stringResource(R.string.tailscale_ping)) }
             },
@@ -540,7 +550,8 @@ private fun StatusCard(status: TailscaleStatus?, busy: Boolean) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (busy) stringResource(R.string.tailscale_starting)
-                    else status?.stateLabel() ?: stringResource(R.string.tailscale_not_running),
+                    else status?.let { stringResource(it.stateLabel().resourceId()) }
+                        ?: stringResource(R.string.tailscale_not_running),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -576,6 +587,15 @@ private fun StatusCard(status: TailscaleStatus?, busy: Boolean) {
             }
         }
     }
+}
+
+private fun TailscaleState.resourceId(): Int = when (this) {
+    TailscaleState.RUNNING -> R.string.tailscale_state_running
+    TailscaleState.NEEDS_LOGIN -> R.string.tailscale_state_needs_login
+    TailscaleState.NEEDS_MACHINE_AUTH -> R.string.tailscale_state_needs_machine_auth
+    TailscaleState.STARTING -> R.string.tailscale_state_starting
+    TailscaleState.STOPPED -> R.string.tailscale_state_stopped
+    TailscaleState.UNKNOWN -> R.string.tailscale_state_unknown
 }
 
 @Composable
@@ -653,14 +673,21 @@ private fun PeerRow(peer: TailscalePeer, onClick: () -> Unit) {
     }
 }
 
+@Composable
 private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    if (bytes <= 0) return "0 ${stringResource(R.string.tailscale_bytes_b)}"
+    val units = arrayOf(
+        stringResource(R.string.tailscale_bytes_b),
+        stringResource(R.string.tailscale_bytes_kb),
+        stringResource(R.string.tailscale_bytes_mb),
+        stringResource(R.string.tailscale_bytes_gb),
+        stringResource(R.string.tailscale_bytes_tb)
+    )
     var value = bytes.toDouble()
     var index = 0
     while (value >= 1024 && index < units.lastIndex) {
         value /= 1024
         index++
     }
-    return if (index == 0) "${bytes} B" else String.format("%.1f %s", value, units[index])
+    return if (index == 0) "${bytes} ${units[0]}" else String.format(Locale.getDefault(), "%.1f %s", value, units[index])
 }

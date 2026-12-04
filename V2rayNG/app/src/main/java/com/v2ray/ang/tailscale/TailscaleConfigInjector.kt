@@ -4,6 +4,7 @@ import android.net.VpnService
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.V2rayConfig
 import com.v2ray.ang.handler.SettingsManager
+import java.net.InetAddress
 
 /**
  * Splits tailnet traffic out of the proxy.
@@ -25,6 +26,19 @@ object TailscaleConfigInjector {
         } else {
             builder.addRoute(TailscaleSettings.ROUTE_V4, TailscaleSettings.ROUTE_V4_PREFIX)
         }
+        if (!TailscaleSettings.isAcceptRoutes()) return
+        TailscaleSettings.getRoutes().forEach { route ->
+            val separator = route.lastIndexOf('/')
+            if (separator <= 0) return@forEach
+            val address = route.substring(0, separator)
+            val prefix = route.substring(separator + 1).toIntOrNull() ?: return@forEach
+            try {
+                val isIpv6Route = InetAddress.getByName(address).address.size == 16
+                if (isIpv6Route == ipv6) builder.addRoute(address, prefix)
+            } catch (_: Exception) {
+                // The bridge only persists valid prefixes, so malformed legacy values are ignored.
+            }
+        }
     }
 
     data class Options(
@@ -34,6 +48,7 @@ object TailscaleConfigInjector {
         val routeAll: Boolean,
         val vpnMode: Boolean,
         val hevTun: Boolean,
+        val subnetRoutes: List<String> = emptyList(),
     )
 
     fun apply(v2rayConfig: V2rayConfig) {
@@ -47,6 +62,7 @@ object TailscaleConfigInjector {
                 routeAll = TailscaleSettings.isRouteAll() && TailscaleSettings.getExitNode().isNotEmpty(),
                 vpnMode = SettingsManager.isVpnMode(),
                 hevTun = SettingsManager.isUsingHevTun(),
+                subnetRoutes = if (TailscaleSettings.isAcceptRoutes()) TailscaleSettings.getRoutes() else emptyList(),
             )
         )
     }
@@ -56,6 +72,7 @@ object TailscaleConfigInjector {
         val socksPort = options.socksPort
         val dnsPort = options.dnsPort
         val domains = options.domains
+        val ipRoutes = (TailscaleSettings.TAILNET_CIDRS + options.subnetRoutes).distinct()
         val rules = v2rayConfig.routing.rules
 
         v2rayConfig.outbounds.removeAll { it.tag == TailscaleSettings.OUTBOUND_TAG }
@@ -113,7 +130,7 @@ object TailscaleConfigInjector {
         rules.add(
             insertAt,
             V2rayConfig.RoutingBean.RulesBean(
-                ip = ArrayList(TailscaleSettings.TAILNET_CIDRS),
+                ip = ArrayList(ipRoutes),
                 outboundTag = TailscaleSettings.OUTBOUND_TAG
             )
         )

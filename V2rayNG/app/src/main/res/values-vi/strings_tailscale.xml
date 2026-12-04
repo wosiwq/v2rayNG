@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Đăng xuất khỏi Tailscale? Nút vẫn chạy nhưng cần đăng nhập lại.</string>
     <string name="tailscale_error">Lỗi: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">Hệ điều hành</string>
+    <string name="tailscale_rx_tx">Nhận / Gửi</string>
+    <string name="tailscale_yes">Có</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">B</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">Đang chạy</string>
+    <string name="tailscale_state_needs_login">Cần đăng nhập</string>
+    <string name="tailscale_state_needs_machine_auth">Cần xác thực thiết bị</string>
+    <string name="tailscale_state_starting">Đang khởi động</string>
+    <string name="tailscale_state_stopped">Đã dừng</string>
+    <string name="tailscale_state_unknown">Không rõ</string>
+    <string name="tailscale_unknown_error">Lỗi không xác định</string>
 </resources>

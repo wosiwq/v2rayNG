@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">Tailscale hesabından çıxılsın? Qovşaq işləməyə davam edəcək, lakin yenidən daxil olmaq lazımdır.</string>
     <string name="tailscale_error">Xəta: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">ƏS</string>
+    <string name="tailscale_rx_tx">Qəbul / Göndərmə</string>
+    <string name="tailscale_yes">Bəli</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">B</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">İşləyir</string>
+    <string name="tailscale_state_needs_login">Giriş tələb olunur</string>
+    <string name="tailscale_state_needs_machine_auth">Cihaz təsdiqi tələb olunur</string>
+    <string name="tailscale_state_starting">Başlayır</string>
+    <string name="tailscale_state_stopped">Dayandırılıb</string>
+    <string name="tailscale_state_unknown">Naməlum</string>
+    <string name="tailscale_unknown_error">Naməlum xəta</string>
 </resources>

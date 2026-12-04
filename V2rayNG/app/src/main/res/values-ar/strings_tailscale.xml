@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">هل تريد تسجيل الخروج من Tailscale؟ تظل العقدة قيد التشغيل لكنها تحتاج إلى تسجيل دخول جديد.</string>
     <string name="tailscale_error">خطأ: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">نظام التشغيل</string>
+    <string name="tailscale_rx_tx">استقبال / إرسال</string>
+    <string name="tailscale_yes">نعم</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">بايت</string>
+    <string name="tailscale_bytes_kb">ك.ب</string>
+    <string name="tailscale_bytes_mb">م.ب</string>
+    <string name="tailscale_bytes_gb">ج.ب</string>
+    <string name="tailscale_bytes_tb">ت.ب</string>
+    <string name="tailscale_state_running">قيد التشغيل</string>
+    <string name="tailscale_state_needs_login">يلزم تسجيل الدخول</string>
+    <string name="tailscale_state_needs_machine_auth">يلزم توثيق الجهاز</string>
+    <string name="tailscale_state_starting">جارٍ البدء</string>
+    <string name="tailscale_state_stopped">متوقف</string>
+    <string name="tailscale_state_unknown">غير معروف</string>
+    <string name="tailscale_unknown_error">خطأ غير معروف</string>
 </resources>

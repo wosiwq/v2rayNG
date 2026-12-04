@@ -51,4 +51,22 @@
     <string name="tailscale_sign_out_confirm">要登出 Tailscale 嗎？節點仍會繼續執行，但需要重新登入。</string>
     <string name="tailscale_error">錯誤：%1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
+    <string name="tailscale_dns">DNS</string>
+    <string name="tailscale_os">作業系統</string>
+    <string name="tailscale_rx_tx">接收 / 傳送</string>
+    <string name="tailscale_yes">是</string>
+    <string name="tailscale_pending">…</string>
+    <string name="tailscale_empty">—</string>
+    <string name="tailscale_bytes_b">位元組</string>
+    <string name="tailscale_bytes_kb">KB</string>
+    <string name="tailscale_bytes_mb">MB</string>
+    <string name="tailscale_bytes_gb">GB</string>
+    <string name="tailscale_bytes_tb">TB</string>
+    <string name="tailscale_state_running">執行中</string>
+    <string name="tailscale_state_needs_login">需要登入</string>
+    <string name="tailscale_state_needs_machine_auth">需要裝置驗證</string>
+    <string name="tailscale_state_starting">啟動中</string>
+    <string name="tailscale_state_stopped">已停止</string>
+    <string name="tailscale_state_unknown">未知</string>
+    <string name="tailscale_unknown_error">未知錯誤</string>
 </resources>

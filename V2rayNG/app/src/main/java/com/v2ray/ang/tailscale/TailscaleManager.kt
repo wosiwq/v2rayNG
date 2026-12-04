@@ -5,6 +5,7 @@ import android.os.Build
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.LogUtil
 import tsbridge.Bridge
@@ -61,46 +62,50 @@ object TailscaleManager {
                 try {
                     b.setRouteAll(TailscaleSettings.isAcceptRoutes())
                 } catch (e: Exception) {
-                    LogUtil.w(AppConfig.TAG, "Tailscale: setRouteAll failed: ${e.message}")
+                    LogUtil.w(AppConfig.TAG, "tailscale start set-route-all failed", e)
                 }
                 val exit = TailscaleSettings.getExitNode()
                 if (exit.isNotEmpty()) {
                     try {
                         b.setExitNode(exit)
                     } catch (e: Exception) {
-                        LogUtil.w(AppConfig.TAG, "Tailscale: setExitNode failed: ${e.message}")
+                        LogUtil.w(AppConfig.TAG, "tailscale start set-exit-node failed", e)
                     }
                 }
                 val wantSocks = TailscaleSettings.getSocksPort()
                 val socksPort = try {
                     b.startSocks(wantSocks.toLong()).toInt()
                 } catch (e: Exception) {
-                    LogUtil.w(AppConfig.TAG, "Tailscale: socks port $wantSocks busy, using random")
+                    LogUtil.w(AppConfig.TAG, "tailscale start socks-port-fallback requested=$wantSocks", e)
                     b.startSocks(0).toInt()
                 }
-                if (socksPort != wantSocks) {
+                val socksChanged = socksPort != wantSocks
+                if (socksChanged) {
                     MmkvManager.encodeSettings(TailscaleSettings.PREF_SOCKS_PORT, socksPort.toString())
                 }
                 val wantDns = TailscaleSettings.getDnsPort()
                 val dnsPort = try {
                     b.startDNS(wantDns.toLong()).toInt()
                 } catch (e: Exception) {
-                    LogUtil.w(AppConfig.TAG, "Tailscale: dns port $wantDns busy, using random")
+                    LogUtil.w(AppConfig.TAG, "tailscale start dns-port-fallback requested=$wantDns", e)
                     b.startDNS(0).toInt()
                 }
-                if (dnsPort != wantDns) {
+                val dnsChanged = dnsPort != wantDns
+                if (dnsChanged) {
                     MmkvManager.encodeSettings(TailscaleSettings.PREF_DNS_PORT, dnsPort.toString())
                 }
                 bridge = b
                 lastError = null
-                LogUtil.i(AppConfig.TAG, "Tailscale: bridge started (socks=${b.socksPort()}, dns=${b.dnsPort()})")
+                LogUtil.i(AppConfig.TAG, "tailscale start bridge-ready socks=${b.socksPort()} dns=${b.dnsPort()}")
+                if (socksChanged || dnsChanged) requestCoreRestart(context, "listener-port")
                 true
             } catch (t: Throwable) {
                 lastError = t.message?.takeUnless { it.isBlank() } ?: t.javaClass.simpleName
-                LogUtil.e(AppConfig.TAG, "Tailscale: start failed: $lastError", t)
+                LogUtil.e(AppConfig.TAG, "tailscale start bridge failed", t)
                 try {
                     created?.stop()
-                } catch (_: Throwable) {
+                } catch (cleanup: Throwable) {
+                    LogUtil.w(AppConfig.TAG, "tailscale start cleanup failed", cleanup)
                 }
                 bridge = null
                 false
@@ -113,7 +118,7 @@ object TailscaleManager {
             try {
                 bridge?.stop()
             } catch (t: Throwable) {
-                LogUtil.w(AppConfig.TAG, "Tailscale: stop failed: ${t.message}")
+                LogUtil.w(AppConfig.TAG, "tailscale stop bridge failed", t)
             }
             bridge = null
             lastStatus = null
@@ -121,23 +126,24 @@ object TailscaleManager {
     }
 
     /** Refreshes status and persists the peer DNS names used by Xray routing. */
-    fun refreshStatus(): TailscaleStatus? {
+    fun refreshStatus(context: Context? = null): TailscaleStatus? {
         val b = synchronized(lock) { bridge } ?: return lastStatus
         provideInterfaces()
         return try {
             val status = TailscaleStatus.parse(b.statusJSON())
             lastStatus = status
             lastError = null
-            persistDomains(status)
+            persistDomains(status, context)
+            persistRoutes(status, context)
             status
         } catch (e: Throwable) {
             lastError = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.w(AppConfig.TAG, "Tailscale: status failed: $lastError")
+            LogUtil.e(AppConfig.TAG, "tailscale status refresh failed", e)
             lastStatus
         }
     }
 
-    private fun persistDomains(status: TailscaleStatus) {
+    private fun persistDomains(status: TailscaleStatus, context: Context?) {
         val domains = linkedSetOf("domain:ts.net")
         status.magicDnsSuffix.trim('.').takeIf { it.isNotEmpty() }?.let {
             domains += "domain:$it"
@@ -148,6 +154,25 @@ object TailscaleManager {
         }
         if (domains != TailscaleSettings.getDomains().toSet()) {
             TailscaleSettings.saveDomains(domains.toList())
+            requestCoreRestart(context, "peer-domains")
+        }
+    }
+
+    private fun persistRoutes(status: TailscaleStatus, context: Context?) {
+        val routes = if (TailscaleSettings.isAcceptRoutes()) status.subnetRoutes else emptyList()
+        if (routes != TailscaleSettings.getRoutes()) {
+            TailscaleSettings.saveRoutes(routes)
+            requestCoreRestart(context, "subnet-routes")
+        }
+    }
+
+    private fun requestCoreRestart(context: Context?, reason: String) {
+        if (context == null) return
+        try {
+            LauncherManager.restartService(context.applicationContext)
+            LogUtil.i(AppConfig.TAG, "tailscale status restart-core reason=$reason")
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "tailscale status restart-core-send reason=$reason failed", e)
         }
     }
 
@@ -163,7 +188,7 @@ object TailscaleManager {
             url
         } catch (e: Throwable) {
             lastError = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "Tailscale: login failed: $lastError", e)
+            LogUtil.e(AppConfig.TAG, "tailscale status login failed", e)
             ""
         }
     }
@@ -178,14 +203,14 @@ object TailscaleManager {
         return synchronized(lock) { bridge }
     }
 
-    fun logout() {
+    fun logout(context: Context? = null) {
         val b = synchronized(lock) { bridge } ?: return
         try {
             b.logout()
-            refreshStatus()
+            refreshStatus(context)
         } catch (e: Throwable) {
             lastError = e.message
-            LogUtil.e(AppConfig.TAG, "Tailscale: logout failed: ${e.message}", e)
+            LogUtil.e(AppConfig.TAG, "tailscale stop logout failed", e)
         }
     }
 
@@ -197,18 +222,23 @@ object TailscaleManager {
                 refreshStatus()
             } catch (e: Throwable) {
                 lastError = e.message
-                LogUtil.e(AppConfig.TAG, "Tailscale: setExitNode failed: ${e.message}", e)
+                LogUtil.e(AppConfig.TAG, "tailscale status set-exit-node failed", e)
             }
         }
     }
 
-    fun setAcceptRoutes(enabled: Boolean) {
+    fun setAcceptRoutes(enabled: Boolean, context: Context? = null) {
         MmkvManager.encodeSettings(TailscaleSettings.PREF_ACCEPT_ROUTES, enabled)
+        if (!enabled && TailscaleSettings.getRoutes().isNotEmpty()) {
+            TailscaleSettings.saveRoutes(emptyList())
+            requestCoreRestart(context, "subnet-routes-disabled")
+        }
         synchronized(lock) { bridge }?.let {
             try {
                 it.setRouteAll(enabled)
+                refreshStatus(context)
             } catch (e: Throwable) {
-                LogUtil.w(AppConfig.TAG, "Tailscale: setRouteAll failed: ${e.message}")
+                LogUtil.w(AppConfig.TAG, "tailscale status set-route-all failed", e)
             }
         }
     }
@@ -225,7 +255,7 @@ object TailscaleManager {
                 refreshStatus()
             } catch (e: Throwable) {
                 lastError = e.message
-                LogUtil.w(AppConfig.TAG, "Tailscale: setHostname failed: ${e.message}")
+                LogUtil.w(AppConfig.TAG, "tailscale status set-hostname failed", e)
             }
         }
     }
@@ -235,10 +265,11 @@ object TailscaleManager {
     }
 
     fun ping(host: String): String {
-        val b = synchronized(lock) { bridge } ?: return "Tailscale is not running"
+        val b = synchronized(lock) { bridge } ?: return "tailscale is not running"
         return try {
             b.ping(host)
         } catch (e: Throwable) {
+            LogUtil.w(AppConfig.TAG, "tailscale status ping failed", e)
             e.message ?: e.javaClass.simpleName
         }
     }
@@ -248,6 +279,7 @@ object TailscaleManager {
         return try {
             b.lookupIP(host)
         } catch (e: Throwable) {
+            LogUtil.w(AppConfig.TAG, "tailscale status lookup failed", e)
             ""
         }
     }
@@ -260,6 +292,7 @@ object TailscaleManager {
         return try {
             b.statusJSON()
         } catch (e: Throwable) {
+            LogUtil.w(AppConfig.TAG, "tailscale status raw-json failed", e)
             "error: ${e.message}"
         }
     }
@@ -296,6 +329,7 @@ object TailscaleManager {
                 "resp ${packet.length}B $hex"
             }
         } catch (e: Throwable) {
+            LogUtil.w(AppConfig.TAG, "tailscale status dns-probe failed", e)
             "error: ${e.javaClass.simpleName}: ${e.message}"
         }
     }
@@ -339,7 +373,7 @@ object TailscaleManager {
             }
             Tsbridge.setInterfacesJSON(array.toString())
         } catch (e: Throwable) {
-            LogUtil.w(AppConfig.TAG, "Tailscale: interface snapshot failed: ${e.message}")
+            LogUtil.w(AppConfig.TAG, "tailscale status interface-snapshot failed", e)
         }
     }
 }

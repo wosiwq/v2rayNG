@@ -18,6 +18,7 @@ class TailscaleConfigInjectorTest {
         routeAll: Boolean = false,
         vpnMode: Boolean = false,
         hevTun: Boolean = false,
+        subnetRoutes: List<String> = emptyList(),
     ) = TailscaleConfigInjector.Options(
         socksPort = socksPort,
         dnsPort = dnsPort,
@@ -25,6 +26,7 @@ class TailscaleConfigInjectorTest {
         routeAll = routeAll,
         vpnMode = vpnMode,
         hevTun = hevTun,
+        subnetRoutes = subnetRoutes,
     )
 
     private fun config(
@@ -87,6 +89,17 @@ class TailscaleConfigInjectorTest {
         TailscaleConfigInjector.inject(cfg, options(socksPort = 2222))
 
         assertEquals(2222, cfg.tailscaleOutbounds().single().settings?.port)
+    }
+
+    @Test
+    fun subnetRoutesAreAddedToTailnetRule() {
+        val cfg = config()
+        TailscaleConfigInjector.inject(cfg, options(subnetRoutes = listOf("192.168.50.0/24")))
+
+        assertEquals(
+            listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48", "100.100.100.100/32", "192.168.50.0/24"),
+            cfg.tailscaleRules().single { it.ip != null }.ip,
+        )
     }
 
     @Test
