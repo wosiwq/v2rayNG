@@ -8,6 +8,7 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.root.RootProxyManager.TABLE
 import com.v2ray.ang.root.RootProxyManager.TUN
+import com.v2ray.ang.tailscale.TailscaleSettings
 import com.v2ray.ang.root.RootProxyManager.teardown
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.PackageUidResolver
@@ -279,6 +280,7 @@ object RootProxyManager {
         bypassApps: Boolean,
         selectedUids: List<String>,
         lanShare: Boolean,
+        tailscaleEnabled: Boolean = TailscaleSettings.isEnabled(),
     ): String {
         val allowMode = perAppEnabled && !bypassApps
         val bypassSelected = perAppEnabled && bypassApps && selectedUids.isNotEmpty()
@@ -307,6 +309,9 @@ object RootProxyManager {
             appendLine("$cmd -t mangle -A $CHAIN -p udp --dport 53 -j MARK --set-xmark $MARK")
             appendLine("$cmd -t mangle -A $CHAIN -p tcp --dport 53 -j MARK --set-xmark $MARK")
             // keep LAN / private destinations direct (per-family CIDR list)
+            if (cmd == "ip6tables" && tailscaleEnabled) {
+                appendLine("$cmd -t mangle -A $CHAIN -d ${TailscaleSettings.ROUTE_V6}/${TailscaleSettings.ROUTE_V6_PREFIX} -j MARK --set-xmark $MARK")
+            }
             val cidrs = if (cmd == "ip6tables") bypassCidrsV6 else bypassCidrs
             cidrs.forEach { appendLine("$cmd -t mangle -A $CHAIN -d $it -j RETURN") }
             if (allowMode) {

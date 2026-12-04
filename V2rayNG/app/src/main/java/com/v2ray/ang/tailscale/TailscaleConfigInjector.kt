@@ -17,6 +17,7 @@ import java.net.InetAddress
  */
 object TailscaleConfigInjector {
     private const val DNS_OUT = "dns-out"
+    private const val DNS_SERVER_TAG = "tailscale-dns"
 
     /** The bypass-LAN route list leaves out CGNAT / ULA, where the tailnet lives. */
     fun addBypassLanRoutes(builder: VpnService.Builder, ipv6: Boolean) {
@@ -49,6 +50,7 @@ object TailscaleConfigInjector {
         val vpnMode: Boolean,
         val hevTun: Boolean,
         val subnetRoutes: List<String> = emptyList(),
+        val socksCredentials: Pair<String, String>? = null,
     )
 
     fun apply(v2rayConfig: V2rayConfig) {
@@ -63,6 +65,7 @@ object TailscaleConfigInjector {
                 vpnMode = SettingsManager.isVpnMode(),
                 hevTun = SettingsManager.isUsingHevTun(),
                 subnetRoutes = if (TailscaleSettings.isAcceptRoutes()) TailscaleSettings.getRoutes() else emptyList(),
+                socksCredentials = TailscaleSettings.getSocksCredentials(),
             )
         )
     }
@@ -74,78 +77,97 @@ object TailscaleConfigInjector {
         val domains = options.domains
         val ipRoutes = (TailscaleSettings.TAILNET_CIDRS + options.subnetRoutes).distinct()
         val rules = v2rayConfig.routing.rules
+        val existingDnsHijacks = rules.filter { it.outboundTag == DNS_OUT && it.port == "53" }
+        val userRules = rules.filterNot { rule ->
+            rule.outboundTag == TailscaleSettings.OUTBOUND_TAG ||
+                (rule.outboundTag == DNS_OUT && rule.port == "53") ||
+                isTailscaleDnsRule(rule)
+        }
 
         v2rayConfig.outbounds.removeAll { it.tag == TailscaleSettings.OUTBOUND_TAG }
+        val credentials = options.socksCredentials
         v2rayConfig.outbounds.add(
             V2rayConfig.OutboundBean(
                 tag = TailscaleSettings.OUTBOUND_TAG,
                 protocol = "socks",
                 settings = V2rayConfig.OutboundBean.OutSettingsBean(
                     address = AppConfig.LOOPBACK,
-                    port = socksPort
+                    port = socksPort,
+                    user = credentials?.first,
+                    pass = credentials?.second,
                 ),
                 streamSettings = null,
                 mux = null
             )
         )
-        rules.removeAll { it.outboundTag == TailscaleSettings.OUTBOUND_TAG }
 
         // MagicDNS names must reach the bridge resolver even when v2rayNG's
         // local-DNS option is off, so hijack port 53 the same way configureLocalDns does.
-        if (options.vpnMode && rules.none { it.outboundTag == DNS_OUT && it.port == "53" }) {
+        val dnsHijacks = if (options.vpnMode && existingDnsHijacks.isEmpty()) {
             val inboundTag = if (options.hevTun) "socks" else "tun"
-            rules.add(
-                0,
+            listOf(
                 V2rayConfig.RoutingBean.RulesBean(
                     inboundTag = arrayListOf(inboundTag),
                     outboundTag = DNS_OUT,
                     port = "53"
                 )
             )
-            if (v2rayConfig.outbounds.none { it.protocol == "dns" && it.tag == DNS_OUT }) {
-                v2rayConfig.outbounds.add(
-                    V2rayConfig.OutboundBean(
-                        protocol = "dns",
-                        tag = DNS_OUT,
-                        settings = null,
-                        streamSettings = null,
-                        mux = null
-                    )
-                )
-            }
+        } else {
+            existingDnsHijacks
         }
-
-        // Keep the port-53 hijack rules first, then split tailnet destinations.
-        val insertAt = rules.indexOfLast { it.outboundTag == DNS_OUT && it.port == "53" } + 1
-
-        if (options.routeAll) {
-            rules.add(
-                insertAt,
-                V2rayConfig.RoutingBean.RulesBean(
-                    network = "tcp,udp",
-                    outboundTag = TailscaleSettings.OUTBOUND_TAG
+        if (options.vpnMode && existingDnsHijacks.isEmpty()
+            && v2rayConfig.outbounds.none { it.protocol == "dns" && it.tag == DNS_OUT }) {
+            v2rayConfig.outbounds.add(
+                V2rayConfig.OutboundBean(
+                    protocol = "dns",
+                    tag = DNS_OUT,
+                    settings = null,
+                    streamSettings = null,
+                    mux = null
                 )
             )
         }
+
+        val protectedRules = userRules.filter(::isProtectedDirectOrBlockedRule)
+        val otherRules = userRules.filterNot(::isProtectedDirectOrBlockedRule)
+        rules.clear()
         rules.add(
-            insertAt,
             V2rayConfig.RoutingBean.RulesBean(
-                ip = ArrayList(ipRoutes),
-                outboundTag = TailscaleSettings.OUTBOUND_TAG
+                inboundTag = arrayListOf(DNS_SERVER_TAG),
+                outboundTag = AppConfig.TAG_DIRECT,
             )
         )
+        rules.addAll(dnsHijacks)
         rules.add(
-            insertAt,
             V2rayConfig.RoutingBean.RulesBean(
                 domain = ArrayList(domains),
-                outboundTag = TailscaleSettings.OUTBOUND_TAG
+                outboundTag = TailscaleSettings.OUTBOUND_TAG,
             )
         )
+        rules.add(
+            V2rayConfig.RoutingBean.RulesBean(
+                ip = ArrayList(ipRoutes),
+                outboundTag = TailscaleSettings.OUTBOUND_TAG,
+            )
+        )
+        if (options.routeAll) {
+            rules.addAll(protectedRules)
+            rules.add(
+                V2rayConfig.RoutingBean.RulesBean(
+                    network = "tcp,udp",
+                    outboundTag = TailscaleSettings.OUTBOUND_TAG,
+                )
+            )
+            rules.addAll(otherRules)
+        } else {
+            rules.addAll(userRules)
+        }
 
         val dns = v2rayConfig.dns ?: return
         val servers = dns.servers ?: ArrayList<Any>().also { dns.servers = it }
         servers.removeAll {
-            it is V2rayConfig.DnsBean.ServersBean && it.address == AppConfig.LOOPBACK && it.port == dnsPort
+            it is V2rayConfig.DnsBean.ServersBean &&
+                (it.tag == DNS_SERVER_TAG || (it.address == AppConfig.LOOPBACK && it.port == dnsPort))
         }
         servers.add(
             0,
@@ -153,8 +175,37 @@ object TailscaleConfigInjector {
                 address = AppConfig.LOOPBACK,
                 port = dnsPort,
                 domains = ArrayList(domains),
-                skipFallback = true
+                skipFallback = true,
+                tag = DNS_SERVER_TAG,
             )
         )
     }
+
+    private fun isTailscaleDnsRule(rule: V2rayConfig.RoutingBean.RulesBean): Boolean =
+        rule.inboundTag?.contains(DNS_SERVER_TAG) == true
+
+    private fun isProtectedDirectOrBlockedRule(rule: V2rayConfig.RoutingBean.RulesBean): Boolean {
+        if (rule.outboundTag == AppConfig.TAG_BLOCKED) return true
+        if (rule.outboundTag != AppConfig.TAG_DIRECT) return false
+        return rule.ip.orEmpty().any { ip ->
+            ip == AppConfig.GEOIP_PRIVATE ||
+                ip.endsWith(":private") ||
+                ip in PRIVATE_CIDRS
+        }
+    }
+
+    private val PRIVATE_CIDRS = setOf(
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8",
+    )
 }
