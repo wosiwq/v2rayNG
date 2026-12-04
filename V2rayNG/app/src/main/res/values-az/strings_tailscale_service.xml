@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">Aç</string>
+    <string name="tailscale_svc_starting">Başlayır…</string>
+    <string name="tailscale_svc_running">Qoşuldu · %1$s</string>
+    <string name="tailscale_svc_needs_login">Daxil olunmayıb — daxil olmaq üçün toxunun</string>
+    <string name="tailscale_svc_needs_machine_auth">Cihaz təsdiqi gözlənilir</string>
+    <string name="tailscale_svc_exit_unavailable">Çıxış qovşağı əlçatan deyil — internet dayandırıldı</string>
+    <string name="tailscale_svc_stopping">Dayandırılır…</string>
+    <string name="tailscale_svc_stopped">Tailscale dayandırıldı</string>
+    <string name="tailscale_svc_error">Tailscale xətası: %1$s</string>
+    <string name="tailscale_svc_port_in_use">Yerli port artıq istifadə olunur</string>
+    <string name="tailscale_svc_not_running">Tailscale işləmir</string>
+</resources>

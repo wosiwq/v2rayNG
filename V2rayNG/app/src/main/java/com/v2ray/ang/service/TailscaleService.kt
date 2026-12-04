@@ -4,16 +4,22 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.enums.NotificationChannelType
 import com.v2ray.ang.helper.NotificationHelper
-import com.v2ray.ang.tailscale.TailscaleManager
+import com.v2ray.ang.tailscale.ErrorCode
+import com.v2ray.ang.tailscale.ExitNodeStatus
+import com.v2ray.ang.tailscale.Phase
+import com.v2ray.ang.tailscale.TailscaleIpc
+import com.v2ray.ang.tailscale.TailscaleIpc.Command
+import com.v2ray.ang.tailscale.TailscaleRuntime
 import com.v2ray.ang.tailscale.TailscaleSettings
-import com.v2ray.ang.tailscale.TailscaleStatus
+import com.v2ray.ang.tailscale.TailscaleUiState
 import com.v2ray.ang.ui.mobile.TailscaleActivity
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
@@ -21,141 +27,231 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Keeps the userspace Tailscale node alive while it is enabled, independent of
- * whether the proxy VPN is running. The node lives in the app process and only
- * opens loopback listeners, so it never competes for Android's single VpnService.
+ * Runs the userspace Tailscale node inside the `:daemon` process alongside Xray.
+ * Receives commands via [TailscaleIpc] and broadcasts state/ping/log events back to the UI.
  */
 class TailscaleService : Service() {
     companion object {
-        const val ACTION_START = "com.v2ray.ang.action.tailscale.START"
-        const val ACTION_STOP = "com.v2ray.ang.action.tailscale.STOP"
+        private const val DESTROY_STOP_TIMEOUT_MS = 5_000L
 
         fun start(context: Context) {
-            val intent = Intent(context, TailscaleService::class.java).setAction(ACTION_START)
-            ContextCompat.startForegroundService(context, intent)
+            TailscaleIpc.sendCommand(context, Command.Start)
         }
 
         fun startIfEnabled(context: Context) {
             if (!TailscaleSettings.isEnabled()) return
-            try {
-                start(context)
-            } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "tailscale start service-dispatch failed", e)
-            }
+            start(context)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, TailscaleService::class.java).setAction(ACTION_STOP)
-            try {
-                context.startService(intent)
-            } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "tailscale stop service-dispatch failed", e)
-                context.stopService(Intent(context, TailscaleService::class.java))
-            }
+            TailscaleIpc.sendCommand(context, Command.Stop)
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var workJob: Job? = null
-    private var lastNotificationText: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var runtime: TailscaleRuntime
+    private var startJob: Job? = null
+    private val stopping = AtomicBoolean(false)
+
     @Volatile
     private var stickyReady = false
+
+    @Volatile
+    private var lastNotificationText: String? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        runtime = TailscaleRuntime(this, scope) { state ->
+            TailscaleIpc.broadcastState(this, state)
+            if (!stopping.get()) {
+                val text = notificationTextFor(state)
+                mainHandler.post {
+                    if (!stopping.get()) {
+                        updateNotification(text)
+                    }
+                }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val starting = getString(R.string.tailscale_starting)
-        NotificationHelper.startForeground(
-            this,
-            NotificationChannelType.TAILSCALE,
-            getString(R.string.tailscale_title),
-            starting,
-            openAction()
-        )
-        lastNotificationText = starting
+        // Enter foreground before reading settings, launching setup coroutines, or touching native code.
+        ensureForeground(lastNotificationText ?: getString(R.string.tailscale_svc_starting))
 
-        if (intent?.action == ACTION_STOP) {
-            stickyReady = false
-            workJob?.cancel()
-            scope.launch {
-                TailscaleManager.stop()
-                NotificationHelper.stopForeground(this@TailscaleService)
+        if (intent == null) {
+            if (!TailscaleSettings.isEnabled()) {
+                NotificationHelper.stopForeground(this)
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+            return handleStart(startId)
+        }
+
+        val cmd = TailscaleIpc.parseCommand(intent)
+        if (cmd == null) {
+            LogUtil.w(AppConfig.TAG, "tailscale service ignored unknown command action=${intent.action}")
+            if (stickyReady && runtime.isRunning()) return START_STICKY
+            if (startJob?.isActive != true) {
+                NotificationHelper.stopForeground(this)
                 stopSelfResult(startId)
             }
             return START_NOT_STICKY
         }
 
-        if (workJob?.isActive != true) {
-            workJob = scope.launch { runBridgeLoop(startId) }
+        return when (cmd) {
+            Command.Start -> handleStart(startId)
+            Command.Stop -> handleStop(startId)
+            Command.RequestState -> {
+                TailscaleIpc.broadcastState(this, runtime.currentState())
+                currentStickyMode()
+            }
+
+            Command.LoginInteractive -> {
+                if (!stopping.get()) scope.launch { runtime.loginInteractive() }
+                currentStickyMode()
+            }
+
+            is Command.LoginAuthKey -> {
+                if (!stopping.get()) scope.launch { runtime.loginWithAuthKey(cmd.key) }
+                currentStickyMode()
+            }
+
+            Command.Logout -> {
+                if (!stopping.get()) scope.launch { runtime.logout() }
+                currentStickyMode()
+            }
+
+            Command.SwitchAccount -> {
+                if (!stopping.get()) scope.launch { runtime.switchAccount() }
+                currentStickyMode()
+            }
+
+            is Command.SetExitNode -> {
+                if (!stopping.get()) scope.launch { runtime.setExitNode(cmd.id) }
+                currentStickyMode()
+            }
+
+            Command.ApplySettings -> {
+                if (!stopping.get()) scope.launch { runtime.applySettings() }
+                currentStickyMode()
+            }
+
+            is Command.Ping -> {
+                val notRunning = getString(R.string.tailscale_svc_not_running)
+                scope.launch {
+                    val (ok, text) = if (stopping.get()) false to notRunning else runtime.ping(cmd.ip, notRunning)
+                    TailscaleIpc.broadcastPing(this@TailscaleService, cmd.requestId, ok, text)
+                }
+                currentStickyMode()
+            }
+
+            is Command.RequestLogs -> {
+                scope.launch {
+                    val text = if (stopping.get()) "" else runtime.logs()
+                    TailscaleIpc.broadcastLogs(this@TailscaleService, cmd.requestId, text)
+                }
+                currentStickyMode()
+            }
+
+            Command.ClearLogs -> {
+                if (!stopping.get()) scope.launch { runtime.clearLogs() }
+                currentStickyMode()
+            }
         }
-        // The first command is non-sticky until setup has completed. A second
-        // explicit command is sent after readiness so Android only restarts a
-        // service that owns its native node and loopback listeners.
-        return if (stickyReady && TailscaleManager.isStarted()) START_STICKY else START_NOT_STICKY
     }
 
-    private suspend fun runBridgeLoop(startId: Int) {
-        val started = TailscaleManager.start(this)
-        if (!started) {
-            stickyReady = false
-            updateNotification(
-                getString(
-                    R.string.tailscale_service_error,
-                    TailscaleManager.lastError ?: getString(R.string.tailscale_unknown_error)
-                )
-            )
-            LogUtil.e(AppConfig.TAG, "tailscale start service-bridge failed", RuntimeException(TailscaleManager.lastError ?: "unknown error"))
-            TailscaleManager.stop()
+    private fun handleStart(startId: Int): Int {
+        if (stickyReady && runtime.isRunning()) {
+            TailscaleIpc.broadcastState(this, runtime.currentState())
+            return START_STICKY
+        }
+        if (startJob?.isActive == true) {
+            return START_NOT_STICKY
+        }
+        stopping.set(false)
+        startJob = scope.launch {
+            val started = runtime.start()
+            if (!started || stopping.get()) {
+                stickyReady = false
+                if (!started) {
+                    // Keep the ERROR state already broadcast by runtime.start(), but ensure full cleanup.
+                    runtime.stop(emitOff = false)
+                }
+                NotificationHelper.stopForeground(this@TailscaleService)
+                stopSelfResult(startId)
+                return@launch
+            }
+            stickyReady = true
+            // Re-dispatch START after setup completes so Android only marks a ready instance START_STICKY.
+            TailscaleIpc.sendCommand(this@TailscaleService, Command.Start)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun handleStop(startId: Int): Int {
+        stopping.set(true)
+        stickyReady = false
+        startJob?.cancel()
+        startJob = null
+        updateNotification(getString(R.string.tailscale_svc_stopping))
+        scope.launch {
+            runtime.stop(emitOff = true)
             NotificationHelper.stopForeground(this@TailscaleService)
             stopSelfResult(startId)
-            return
         }
-        stickyReady = true
-        updateForStatus(TailscaleManager.refreshStatus(this))
-        // Return START_STICKY on the next command, after setup and resources are ready.
-        try {
-            startService(Intent(this, TailscaleService::class.java).setAction(ACTION_START))
-        } catch (e: Exception) {
-            LogUtil.w(AppConfig.TAG, "tailscale start sticky-dispatch failed", e)
-        }
-        while (scope.isActive) {
-            delay(5000)
-            updateForStatus(TailscaleManager.refreshStatus(this))
-        }
+        return START_NOT_STICKY
     }
 
-    private fun updateForStatus(status: TailscaleStatus?) {
-        val text = when {
-            status == null -> getString(R.string.tailscale_starting)
-            status.isRunning -> {
-                val ip = status.tailscaleIps.firstOrNull().orEmpty()
-                if (ip.isNotBlank()) getString(R.string.tailscale_service_running, ip)
-                else getString(R.string.tailscale_service_running, status.hostName)
+    private fun currentStickyMode(): Int =
+        if (stickyReady && runtime.isRunning() && !stopping.get()) START_STICKY else START_NOT_STICKY
+
+    private fun notificationTextFor(state: TailscaleUiState): String = when (state.phase) {
+        Phase.RUNNING -> {
+            if (state.exitNodeStatus == ExitNodeStatus.UNAVAILABLE) {
+                getString(R.string.tailscale_svc_exit_unavailable)
+            } else {
+                val label = state.selfIpv4.ifBlank { state.selfIpv6 }.ifBlank { state.hostname }
+                getString(R.string.tailscale_svc_running, label)
             }
-            status.needsLogin -> getString(R.string.tailscale_service_needs_login)
-            status.authUrl.isNotBlank() -> getString(R.string.tailscale_service_needs_login)
-            else -> getString(R.string.tailscale_service_stopped)
         }
-        updateNotification(text)
+
+        Phase.NEEDS_LOGIN -> getString(R.string.tailscale_svc_needs_login)
+        Phase.NEEDS_MACHINE_AUTH -> getString(R.string.tailscale_svc_needs_machine_auth)
+        Phase.STARTING -> getString(R.string.tailscale_svc_starting)
+        Phase.STOPPING -> getString(R.string.tailscale_svc_stopping)
+        Phase.OFF -> getString(R.string.tailscale_svc_stopped)
+        Phase.ERROR -> {
+            if (state.error == ErrorCode.PORT_IN_USE) {
+                getString(R.string.tailscale_svc_port_in_use)
+            } else {
+                getString(R.string.tailscale_svc_error, state.errorDetail.ifBlank { state.error.name })
+            }
+        }
     }
 
-    private fun updateNotification(text: String) {
-        if (text == lastNotificationText) return
+    private fun ensureForeground(text: String) {
         lastNotificationText = text
         NotificationHelper.startForeground(
             this,
             NotificationChannelType.TAILSCALE,
-            getString(R.string.tailscale_title),
+            getString(R.string.tailscale_svc_title),
             text,
-            openAction()
+            openAction(),
         )
+    }
+
+    private fun updateNotification(text: String) {
+        if (text == lastNotificationText) return
+        ensureForeground(text)
     }
 
     private fun openAction(): NotificationCompat.Action {
@@ -164,23 +260,28 @@ class TailscaleService : Service() {
         val pending = PendingIntent.getActivity(this, 0, intent, flags)
         return NotificationCompat.Action(
             R.drawable.ic_tailscale_24dp,
-            getString(R.string.tailscale_open),
-            pending
+            getString(R.string.tailscale_svc_open),
+            pending,
         )
     }
 
     override fun onDestroy() {
-        workJob?.cancel()
+        stopping.set(true)
         stickyReady = false
-        // Android invokes onDestroy on the main thread. Run native shutdown in
-        // this service-owned IO scope and wait at most five seconds to preserve
-        // teardown ordering without allowing a leaked node to block destruction.
+        mainHandler.removeCallbacksAndMessages(null)
+        startJob?.cancel()
+        startJob = null
+        // Android invokes onDestroy on the main thread; await native shutdown on the
+        // service-owned IO scope with a bounded timeout to close loopback listeners
+        // cleanly before process teardown without risking an ANR.
         val stopJob = scope.launch {
-            withTimeout(5_000L) { TailscaleManager.stop() }
+            withTimeout(DESTROY_STOP_TIMEOUT_MS) {
+                runtime.stop(emitOff = true)
+            }
         }
         try {
             runBlocking(Dispatchers.IO) {
-                withTimeout(5_000L) { stopJob.join() }
+                withTimeout(DESTROY_STOP_TIMEOUT_MS) { stopJob.join() }
             }
         } catch (e: Exception) {
             LogUtil.w(AppConfig.TAG, "tailscale stop destroy-timeout", e)
