@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">Tailscale 错误：%1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">未知错误</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">更多</string>
     <string name="tailscale_enable">启用 Tailscale</string>
     <string name="tailscale_copied">已复制</string>

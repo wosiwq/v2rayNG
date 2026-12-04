@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">خطأ في Tailscale: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">خطأ غير معروف</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">مزيد من الخيارات</string>
     <string name="tailscale_enable">تفعيل Tailscale</string>
     <string name="tailscale_copied">تم النسخ</string>

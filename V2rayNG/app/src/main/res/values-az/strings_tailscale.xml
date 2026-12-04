@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">Tailscale xətası: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">Naməlum xəta</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">Digər seçimlər</string>
     <string name="tailscale_enable">Tailscale-i aktiv et</string>
     <string name="tailscale_copied">Kopyalandı</string>

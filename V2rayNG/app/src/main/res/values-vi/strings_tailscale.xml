@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">Lỗi Tailscale: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">Lỗi không xác định</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">Thêm tùy chọn</string>
     <string name="tailscale_enable">Bật Tailscale</string>
     <string name="tailscale_copied">Đã sao chép</string>

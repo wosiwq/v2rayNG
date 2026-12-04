@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">Tailscale ত্রুটি: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">অজানা ত্রুটি</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">আরও বিকল্প</string>
     <string name="tailscale_enable">Tailscale চালু করুন</string>
     <string name="tailscale_copied">কপি হয়েছে</string>

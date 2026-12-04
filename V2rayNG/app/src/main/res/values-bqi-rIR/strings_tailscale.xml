@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">ختا Tailscale: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">خطای نامشخص</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">گزینه‌یا هنی</string>
     <string name="tailscale_enable">ره وندن Tailscale</string>
     <string name="tailscale_copied">لف گیری وابی</string>

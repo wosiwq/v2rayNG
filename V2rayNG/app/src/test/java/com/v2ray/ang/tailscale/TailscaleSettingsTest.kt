@@ -1,11 +1,34 @@
 package com.v2ray.ang.tailscale
 
+import com.tencent.mmkv.MMKV
+import com.v2ray.ang.handler.MmkvManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mockStatic
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.reset
+import org.mockito.kotlin.whenever
 
 class TailscaleSettingsTest {
+
+    @BeforeEach
+    fun clearSettings() {
+        settingsValues.clear()
+        reset(settingsStorage)
+        whenever(settingsStorage.encode(any<String>(), any<String>())).thenAnswer {
+            settingsValues[it.getArgument(0)] = it.getArgument(1)
+            true
+        }
+        whenever(settingsStorage.encode(any<String>(), any<Boolean>())).thenAnswer {
+            settingsValues[it.getArgument(0)] = it.getArgument(1)
+            true
+        }
+    }
 
     @Test
     fun mergeDomainsKeepsOrderAndDeduplicates() {
@@ -37,5 +60,42 @@ class TailscaleSettingsTest {
         val b = TailscaleSettings.randomHex()
         assertTrue(Regex("[0-9a-f]{32}").matches(a))
         assertNotEquals(a, b)
+    }
+
+    @Test
+    fun writeFunctionsPersistThroughTailscaleSettings() {
+        TailscaleSettings.setEnabled(true)
+        TailscaleSettings.setHostname("  phone  ")
+        TailscaleSettings.setControlUrl("https://headscale.example.com")
+        TailscaleSettings.setAuthKey("  tskey-auth  ")
+        TailscaleSettings.setAcceptRoutes(false)
+        TailscaleSettings.setSocksPort(11808)
+        TailscaleSettings.setDnsPort(15353)
+
+        assertEquals(true, settingsValues[TailscaleSettings.PREF_ENABLED])
+        assertEquals("phone", settingsValues[TailscaleSettings.PREF_HOSTNAME])
+        assertEquals("https://headscale.example.com", settingsValues[TailscaleSettings.PREF_CONTROL_URL])
+        assertEquals("tskey-auth", settingsValues[TailscaleSettings.PREF_AUTH_KEY])
+        assertEquals(false, settingsValues[TailscaleSettings.PREF_ACCEPT_ROUTES])
+        assertEquals("11808", settingsValues[TailscaleSettings.PREF_SOCKS_PORT])
+        assertEquals("15353", settingsValues[TailscaleSettings.PREF_DNS_PORT])
+    }
+
+    companion object {
+        private lateinit var settingsStorage: MMKV
+        private val settingsValues = mutableMapOf<String, Any>()
+
+        @BeforeAll
+        @JvmStatic
+        fun initializeSettingsStorage() {
+            mockStatic(MMKV::class.java).use {
+                it.`when`<MMKV> { MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE) }
+                    .thenReturn(mock())
+                val delegate = MmkvManager::class.java.getDeclaredField("settingsStorage\$delegate")
+                delegate.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                settingsStorage = (delegate.get(null) as Lazy<MMKV>).value
+            }
+        }
     }
 }

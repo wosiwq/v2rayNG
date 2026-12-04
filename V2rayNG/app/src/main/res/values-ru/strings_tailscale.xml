@@ -9,6 +9,7 @@
     <string name="tailscale_service_error">Ошибка Tailscale: %1$s</string>
     <string name="notification_channel_tailscale">Tailscale</string>
     <string name="tailscale_unknown_error">Неизвестная ошибка</string>
+    <string name="tailscale_os_short_other" translatable="false">?</string>
     <string name="tailscale_more">Ещё</string>
     <string name="tailscale_enable">Включить Tailscale</string>
     <string name="tailscale_copied">Скопировано</string>

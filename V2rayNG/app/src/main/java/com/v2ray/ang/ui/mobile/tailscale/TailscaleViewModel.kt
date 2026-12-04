@@ -9,7 +9,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.AppConfig
-import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.tailscale.Phase
@@ -105,7 +104,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
             _state.update { it.copy(enabled = enabled, settings = settings) }
             registerReceivers()
             if (enabled) {
-                send(Command.RequestState)
+                send(Command.Start)
                 awaitDaemon()
             }
         }
@@ -208,7 +207,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refresh() {
         if (!_state.value.enabled) return
-        send(Command.RequestState)
+        send(Command.Start)
         awaitDaemon()
     }
 
@@ -218,7 +217,7 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
         // Tailnet routing is injected into the Xray config only while Tailscale is enabled.
         SettingsChangeManager.makeRestartService()
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { MmkvManager.encodeSettings(TailscaleSettings.PREF_ENABLED, enabled) }
+            withContext(Dispatchers.IO) { TailscaleSettings.setEnabled(enabled) }
             if (enabled) {
                 send(Command.Start)
                 awaitDaemon()
@@ -283,19 +282,19 @@ class TailscaleViewModel(application: Application) : AndroidViewModel(applicatio
         _state.update { it.copy(ping = null) }
     }
 
-    fun setAcceptRoutes(value: Boolean) = applySetting { MmkvManager.encodeSettings(TailscaleSettings.PREF_ACCEPT_ROUTES, value) }
+    fun setAcceptRoutes(value: Boolean) = applySetting { TailscaleSettings.setAcceptRoutes(value) }
 
-    fun setHostname(value: String) = applySetting { MmkvManager.encodeSettings(TailscaleSettings.PREF_HOSTNAME, value.trim()) }
+    fun setHostname(value: String) = applySetting { TailscaleSettings.setHostname(value) }
 
-    fun setControlUrl(value: String) = applySetting { MmkvManager.encodeSettings(TailscaleSettings.PREF_CONTROL_URL, value) }
+    fun setControlUrl(value: String) = applySetting { TailscaleSettings.setControlUrl(value) }
 
-    fun setAuthKey(value: String) = applySetting { MmkvManager.encodeSettings(TailscaleSettings.PREF_AUTH_KEY, value.trim()) }
+    fun setAuthKey(value: String) = applySetting { TailscaleSettings.setAuthKey(value) }
 
     fun setExtraDomains(domains: List<String>) = applySetting { TailscaleSettings.saveExtraDomains(domains) }
 
     fun setPorts(socks: Int, dns: Int) = applySetting {
-        MmkvManager.encodeSettings(TailscaleSettings.PREF_SOCKS_PORT, socks.toString())
-        MmkvManager.encodeSettings(TailscaleSettings.PREF_DNS_PORT, dns.toString())
+        TailscaleSettings.setSocksPort(socks)
+        TailscaleSettings.setDnsPort(dns)
     }
 
     private fun applySetting(write: () -> Unit) {

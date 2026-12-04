@@ -79,7 +79,7 @@ fun osLabel(os: String): String = when (osKind(os)) {
     OsKind.WINDOWS -> stringResource(R.string.tailscale_os_short_windows)
     OsKind.IOS -> stringResource(R.string.tailscale_os_short_ios)
     OsKind.ANDROID -> stringResource(R.string.tailscale_os_short_android)
-    OsKind.OTHER -> os.trim().take(4).ifEmpty { "?" }
+    OsKind.OTHER -> os.trim().take(4).ifEmpty { stringResource(R.string.tailscale_os_short_other) }
 }
 
 @Composable
