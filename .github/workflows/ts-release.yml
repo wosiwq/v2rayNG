@@ -106,7 +106,10 @@ jobs:
         fi
         git commit -m "v2rayNG $tag + Tailscale" -m "Tailscale changes from master ${master_sha} applied on upstream $tag."
         if [ "${{ inputs.force }}" = "true" ]; then
+          # The checkout fetched the old tag too. Deleting the remote tag turns the
+          # existing release into a draft until the release job publishes it again.
           git push origin --delete "refs/tags/$ts_tag" || true
+          git tag -d "$ts_tag" || true
         fi
         git tag -a "$ts_tag" -m "v2rayNG $tag + Tailscale"
         git push origin "refs/tags/$ts_tag"
@@ -182,7 +185,8 @@ jobs:
         [ "${{ needs.prepare.outputs.prerelease }}" = "true" ] && prerelease_flag="--prerelease"
         if gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
           gh release upload "$ts_tag" out/* --clobber -R "$GITHUB_REPOSITORY"
-          gh release edit "$ts_tag" --notes-file notes.md -R "$GITHUB_REPOSITORY"
+          gh release edit "$ts_tag" --notes-file notes.md --draft=false \
+            --prerelease="${{ needs.prepare.outputs.prerelease }}" -R "$GITHUB_REPOSITORY"
         else
           gh release create "$ts_tag" out/* -R "$GITHUB_REPOSITORY" \
             --title "v2rayNG $tag + Tailscale" --notes-file notes.md --verify-tag $prerelease_flag
