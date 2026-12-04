@@ -14,6 +14,11 @@ TS_VERSION="$(tr -d '[:space:]' < "$ROOT/tailscale/tailscale.version")"
 OUT="${OUT:-$ROOT/V2rayNG/app/libs/libv2ray.aar}"
 TARGET="${GOMOBILE_TARGET:-android}"
 
+# Omit logtail (required) and unused server/desktop/hardware features while
+# preserving SOCKS5, DNS/MagicDNS, exit node usage, subnet route usage, ping,
+# WatchIPNBus, netstack, and NAT traversal.
+TS_TAGS="ts_omit_logtail,ts_omit_ssh,ts_omit_serve,ts_omit_taildrop,ts_omit_drive,ts_omit_webclient,ts_omit_kube,ts_omit_synology,ts_omit_aws,ts_omit_cloud,ts_omit_bird,ts_omit_dbus,ts_omit_sdnotify,ts_omit_systray,ts_omit_desktop_sessions,ts_omit_networkmanager,ts_omit_resolved,ts_omit_iptables,ts_omit_tpm,ts_omit_tap,ts_omit_wakeonlan,ts_omit_webbrowser,ts_omit_qrcodes,ts_omit_completion,ts_omit_completion_scripts,ts_omit_clientupdate,ts_omit_portlist,ts_omit_capture,ts_omit_advertiseexitnode,ts_omit_advertiseroutes,ts_omit_appconnectors,ts_omit_relayserver,ts_omit_acme"
+
 if [[ ! -f "$ROOT/AndroidLibXrayLite/go.mod" ]]; then
   echo "AndroidLibXrayLite submodule is empty; run: git submodule update --init --recursive" >&2
   exit 1
@@ -36,13 +41,14 @@ if [[ "${SKIP_GEO_ASSETS:-0}" != "1" ]]; then
   cp -v data/*.dat assets/
 fi
 
-go build ./ ./tsbridge
+go build -tags "$TS_TAGS" ./ ./tsbridge
 gomobile init
 mkdir -p "$(dirname "$OUT")"
-gomobile bind -v -target "$TARGET" -androidapi 24 -trimpath \
+gomobile bind -v -tags "$TS_TAGS" -target "$TARGET" -androidapi 24 -trimpath \
   -ldflags='-s -w -buildid= -checklinkname=0' \
   -o "$OUT" ./ ./tsbridge
 
 echo "Xray: $(git -C "$ROOT/AndroidLibXrayLite" describe --tags --always 2>/dev/null || echo unknown)"
 echo "Tailscale: $TS_VERSION"
+echo "Tags: $TS_TAGS"
 ls -lh "$OUT"
