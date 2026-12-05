@@ -39,15 +39,15 @@
 
 ### 自动同步上游和自动发布
 
-- `.github/workflows/ts-sync-upstream.yml`：每小时把上游 `master` 合并过来。
-  - 合并结果先在 `ts-sync/upstream` 分支上构建、跑单测，通过后才快进本仓库的 `master`；
+- `.github/workflows/ts-sync-upstream.yml`：每小时把上游 `master` 合并进本仓库的 `master`。
+  - 只同步代码，不构建、不打包；
   - 有冲突时这次运行会失败，运行摘要里会提示手动合并；
   - 需要仓库 secret `SYNC_TOKEN`，用于推送上游对 workflow 文件的改动。
 - `.github/workflows/ts-release.yml`：每 2 小时检查一次上游有没有新 release。
   - 上游发了 `X`，就把本仓库的改动套到 `X` 上，打 tag `X-ts`，构建签名 APK 并发布；
   - 是否为预发布和上游一致；
   - 也可以手动运行：指定版本，或者用 `force` 重新发布已有版本。
-- `.github/workflows/ts-build.yml`：构建带 Tailscale 的 AAR 和 APK。签名需要 `APP_KEYSTORE_BASE64`、`APP_KEYSTORE_PASSWORD`、`APP_KEYSTORE_ALIAS`、`APP_KEY_PASSWORD` 这四个 secret；单测只在非 release 构建时运行。
+- `.github/workflows/ts-build.yml`：构建带 Tailscale 的 AAR 和 APK。只在发版、手动运行和 PR 检查时构建，推送或同步到 `master` 不会触发。签名需要 `APP_KEYSTORE_BASE64`、`APP_KEYSTORE_PASSWORD`、`APP_KEYSTORE_ALIAS`、`APP_KEY_PASSWORD` 这四个 secret；单测只在非 release 构建时运行。
 - 上游自带的 `build.yml`、`test.yml` 在本仓库是停用的。
 
 ## 已知问题
