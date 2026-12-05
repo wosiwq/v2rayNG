@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">باز کردن</string>
+    <string name="tailscale_svc_starting">در حال شروع…</string>
+    <string name="tailscale_svc_running">متصل · %1$s</string>
+    <string name="tailscale_svc_needs_login">وارد نشده‌اید — برای ورود ضربه بزنید</string>
+    <string name="tailscale_svc_needs_machine_auth">در انتظار تأیید دستگاه</string>
+    <string name="tailscale_svc_exit_unavailable">گره خروجی در دسترس نیست — اینترنت متوقف شد</string>
+    <string name="tailscale_svc_stopping">در حال توقف…</string>
+    <string name="tailscale_svc_stopped">Tailscale متوقف شد</string>
+    <string name="tailscale_svc_error">خطای Tailscale: %1$s</string>
+    <string name="tailscale_svc_port_in_use">پورت محلی در حال استفاده است</string>
+    <string name="tailscale_svc_not_running">Tailscale در حال اجرا نیست</string>
+</resources>

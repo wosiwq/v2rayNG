@@ -1,11 +1,19 @@
 package com.v2ray.ang.root
 
+import com.v2ray.ang.tailscale.TailscaleSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class RootProxyManagerTest {
+
+    @Test
+    fun `root IPv6 marking reserves the Tailscale ULA before private bypass`() {
+        val script = RootProxyManager.buildMangleMarking("ip6tables", 10100, false, false, emptyList(), false, true)
+
+        assertTrue(script.contains("-d ${TailscaleSettings.ROUTE_V6}/${TailscaleSettings.ROUTE_V6_PREFIX} -j MARK"))
+    }
 
     @Test
     fun `IPv6 LAN forwarding disables jumbo and TSO`() {
@@ -54,8 +62,8 @@ class RootProxyManagerTest {
     @Test
     fun `tether DNS bypasses the hijack only without LAN sharing`() {
         val tether = "-m owner --uid-owner 1052 -j RETURN"
-        val off = RootProxyManager.buildMangleMarking("iptables", 10100, false, false, emptyList(), false)
-        val on = RootProxyManager.buildMangleMarking("iptables", 10100, false, false, emptyList(), true)
+        val off = RootProxyManager.buildMangleMarking("iptables", 10100, false, false, emptyList(), false, false)
+        val on = RootProxyManager.buildMangleMarking("iptables", 10100, false, false, emptyList(), true, false)
 
         assertTrue(off.indexOf(tether) in 0 until off.indexOf("--dport 53"))
         assertFalse(on.contains(tether))

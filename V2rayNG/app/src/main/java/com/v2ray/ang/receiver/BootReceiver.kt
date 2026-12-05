@@ -8,6 +8,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SubscriptionUpdater
+import com.v2ray.ang.service.TailscaleService
 import com.v2ray.ang.util.LogUtil
 
 class BootReceiver : BroadcastReceiver() {
@@ -49,6 +50,8 @@ class BootReceiver : BroadcastReceiver() {
             LogUtil.i(AppConfig.TAG, "BootReceiver: Auto-start on boot is disabled")
             return
         }
+
+        TailscaleService.startIfEnabled(context)
 
         if (MmkvManager.getSelectServer().isNullOrEmpty()) {
             LogUtil.w(AppConfig.TAG, "BootReceiver: No server selected")

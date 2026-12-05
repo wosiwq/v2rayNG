@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">Mở</string>
+    <string name="tailscale_svc_starting">Đang khởi động…</string>
+    <string name="tailscale_svc_running">Đã kết nối · %1$s</string>
+    <string name="tailscale_svc_needs_login">Chưa đăng nhập — nhấn để đăng nhập</string>
+    <string name="tailscale_svc_needs_machine_auth">Đang chờ phê duyệt thiết bị</string>
+    <string name="tailscale_svc_exit_unavailable">Nút thoát không khả dụng — đã tạm dừng internet</string>
+    <string name="tailscale_svc_stopping">Đang dừng…</string>
+    <string name="tailscale_svc_stopped">Tailscale đã dừng</string>
+    <string name="tailscale_svc_error">Lỗi Tailscale: %1$s</string>
+    <string name="tailscale_svc_port_in_use">Cổng cục bộ đang được sử dụng</string>
+    <string name="tailscale_svc_not_running">Tailscale chưa chạy</string>
+</resources>
