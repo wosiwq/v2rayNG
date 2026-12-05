@@ -136,12 +136,6 @@ jobs:
         name: apks
         path: apks
 
-    - name: Download APKs (Tailscale 1.104)
-      uses: actions/download-artifact@v8
-      with:
-        name: apks-ts1.104
-        path: apks-ts1.104
-
     - name: Publish release
       run: |
         set -euo pipefail
@@ -152,25 +146,18 @@ jobs:
           name=$(basename "$apk")
           cp "$apk" "out/${name/v2rayNG_/v2rayNG-ts_}"
         done
-        find apks-ts1.104 -name '*.apk' | while read -r apk; do
-          name=$(basename "$apk")
-          cp "$apk" "out/${name/v2rayNG_/v2rayNG-ts1.104_}"
-        done
         (cd out && sha256sum *.apk > SHA256SUMS.txt)
 
         info=$(cat apks/BUILD_INFO.txt 2>/dev/null || true)
         xray=$(echo "$info" | sed -n 's/^ *xray=//p')
         tailscale=$(echo "$info" | sed -n 's/^ *tailscale=//p')
-        info_compat=$(cat apks-ts1.104/BUILD_INFO.txt 2>/dev/null || true)
-        tailscale_compat=$(echo "$info_compat" | sed -n 's/^ *tailscale=//p')
         upstream_notes=$(gh api "repos/$UPSTREAM_REPO/releases/tags/$tag" --jq '.body // ""')
         {
           echo "v2rayNG $tag with embedded Tailscale (tsnet)."
           echo
           echo "- Upstream release: https://github.com/$UPSTREAM_REPO/releases/tag/$tag"
           echo "- Xray (AndroidLibXrayLite): ${xray:-unknown}"
-          echo "- Tailscale: ${tailscale:-unknown} (\`v2rayNG-ts_*.apk\`)"
-          echo "- Tailscale ${tailscale_compat:-1.104} build (\`v2rayNG-ts1.104_*.apk\`): for tailnets whose devices still run 1.104. Some control servers break connections between 1.104 and 1.106 nodes; pick the build that matches your other devices."
+          echo "- Tailscale: ${tailscale:-unknown}"
           echo
           echo "Signed with this fork's own key: uninstall the official v2rayNG before the first install."
           echo
@@ -184,6 +171,11 @@ jobs:
         prerelease_flag=""
         [ "${{ needs.prepare.outputs.prerelease }}" = "true" ] && prerelease_flag="--prerelease"
         if gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            while IFS= read -r asset; do
+              [ -n "$asset" ] || continue
+              [ -f "out/$asset" ] || gh release delete-asset "$ts_tag" "$asset" -y -R "$GITHUB_REPOSITORY"
+            done
           gh release upload "$ts_tag" out/* --clobber -R "$GITHUB_REPOSITORY"
           gh release edit "$ts_tag" --notes-file notes.md --draft=false \
             --prerelease="${{ needs.prepare.outputs.prerelease }}" -R "$GITHUB_REPOSITORY"

@@ -34,17 +34,9 @@ permissions:
 
 jobs:
   build:
-    name: build (Tailscale ${{ matrix.ts_compat == '1104' && '1.104' || 'latest' }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # '' = tailscale/tailscale.version; 1104 = tailscale/tailscale-1.104.version,
-        # for tailnets whose peers still run 1.104 (see tailscale/build-libv2ray.sh).
-        ts_compat: ['', '1104']
     env:
       GOTOOLCHAIN: auto
-      TS_COMPAT: ${{ matrix.ts_compat }}
       IS_RELEASE: ${{ inputs.release == true }}
       HAS_KEYSTORE: ${{ secrets.APP_KEYSTORE_BASE64 != '' }}
 
@@ -74,9 +66,7 @@ jobs:
           echo "java=$java"
           echo "xray=$(git -C AndroidLibXrayLite describe --tags --always)"
           echo "xray_rev=$(git rev-parse HEAD:AndroidLibXrayLite)"
-          ts_file=tailscale/tailscale.version
-          [ "$TS_COMPAT" = "1104" ] && ts_file=tailscale/tailscale-1.104.version
-          echo "tailscale=$(tr -d '[:space:]' < "$ts_file")"
+          echo "tailscale=$(tr -d '[:space:]' < tailscale/tailscale.version)"
         } | tee -a "$GITHUB_OUTPUT"
 
     - name: Setup Android SDK
@@ -124,7 +114,7 @@ jobs:
       uses: actions/cache/restore@v6
       with:
         path: V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-ts${{ matrix.ts_compat }}-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
+        key: libv2ray-ts-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
 
     - name: Setup Go
       if: steps.cache-aar.outputs.cache-hit != 'true'
@@ -146,7 +136,7 @@ jobs:
       uses: actions/cache/save@v6
       with:
         path: V2rayNG/app/libs/libv2ray.aar
-        key: libv2ray-ts${{ matrix.ts_compat }}-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
+        key: libv2ray-ts-${{ steps.versions.outputs.ndk }}-${{ steps.versions.outputs.xray_rev }}-${{ hashFiles('tailscale/**') }}
 
     - name: Setup Java
       uses: actions/setup-java@v6
@@ -155,7 +145,7 @@ jobs:
         java-version: ${{ steps.versions.outputs.java }}
 
     - name: Unit tests
-      if: env.IS_RELEASE != 'true' && matrix.ts_compat == ''
+      if: env.IS_RELEASE != 'true'
       working-directory: V2rayNG
       run: |
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
@@ -217,7 +207,7 @@ jobs:
     - name: Upload APKs
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ matrix.ts_compat == '1104' && 'apks-ts1.104' || 'apks' }}
+        name: apks
         path: |
           V2rayNG/app/build/outputs/apk/*/*/*.apk
           V2rayNG/app/build/outputs/apk/BUILD_INFO.txt
