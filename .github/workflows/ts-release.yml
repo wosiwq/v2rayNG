@@ -171,6 +171,11 @@ jobs:
         prerelease_flag=""
         [ "${{ needs.prepare.outputs.prerelease }}" = "true" ] && prerelease_flag="--prerelease"
         if gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release view "$ts_tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            while IFS= read -r asset; do
+              [ -n "$asset" ] || continue
+              [ -f "out/$asset" ] || gh release delete-asset "$ts_tag" "$asset" -y -R "$GITHUB_REPOSITORY"
+            done
           gh release upload "$ts_tag" out/* --clobber -R "$GITHUB_REPOSITORY"
           gh release edit "$ts_tag" --notes-file notes.md --draft=false \
             --prerelease="${{ needs.prepare.outputs.prerelease }}" -R "$GITHUB_REPOSITORY"

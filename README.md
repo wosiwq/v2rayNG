@@ -2,8 +2,8 @@
 
 这是 [2dust/v2rayNG](https://github.com/2dust/v2rayNG) 的 fork，在 v2rayNG 里内嵌了一个 Tailscale 客户端。开着 v2rayNG 就能访问 tailnet 里的设备，不用再开第二个 VPN。
 
-- 下载：[Releases](https://github.com/wosiwq/v2rayNG/releases)，文件名是 `v2rayNG-ts_*.apk`，版本号是上游版本号加 `-ts`。
-- 签名和官方版不同，第一次安装前要先卸载官方 v2rayNG。
+- 下载：[Releases](https://github.com/wosiwq/v2rayNG/releases)，文件名是 `v2rayNG-ts_*.apk`，Release 标签是上游标签加 `-ts`。
+- 如果手机上已经安装了同一渠道、但签名不同的 v2rayNG，安装前需要先导出配置，再卸载旧版本。同一渠道的包名是 Play Store 的 `com.v2ray.ang` 或 F-Droid 的 `com.v2ray.ang.fdroid`。
 - 内嵌的 Tailscale 版本见 [`tailscale/tailscale.version`](tailscale/tailscale.version)，每个 release 的说明里也会写。
 
 ## 和上游相比改了什么
@@ -11,19 +11,19 @@
 ### 功能
 
 - **内嵌 Tailscale**：用 `tsnet` 在 App 里以用户态运行一个 Tailscale 节点，不占用系统 VPN，和 v2rayNG 的代理同时工作。VPN、仅代理、Root 三种模式都支持。
-- **自动分流**：v2rayNG 服务运行时，会在生成的 Xray 配置里加一个 `tailscale` 出站和 Tailscale DNS，下面这些流量走 Tailscale：
+- **自动分流**：前提是已打开 Tailscale 开关，并且使用 v2rayNG 自动生成的节点配置。v2rayNG 服务运行时，会在生成的 Xray 配置里加一个 `tailscale` 出站和 Tailscale DNS，下面这些流量走 Tailscale：
   - tailnet 地址：`100.64.0.0/10`、`fd7a:115c:a1e0::/48`；
-  - MagicDNS 名字：tailnet 的 MagicDNS 后缀、`ts.net`，以及手动添加的内部域名；
+  - MagicDNS 名字：tailnet 的 MagicDNS 后缀、`ts.net`、已发现设备的 MagicDNS 短名、不在当前后缀下的已知设备全名，以及手动添加的内部域名；
   - 已接受的子网路由。
 
-  其余流量照旧按 v2rayNG 的路由规则走代理或直连。
+  导入的完整自定义 Xray JSON 不会自动注入这些配置，需要自行配置。其余流量照旧按 v2rayNG 的路由规则走代理或直连。
 - **侧边栏新增「Tailscale」页面**：
   - 用浏览器或 auth key 登录；
   - 自定义控制服务器，可以用自建的 Headscale；
   - 设备列表，可以 ping 设备；
   - 出口节点、接受子网路由、设备名、内部域名、本地端口、日志。
-- **出口节点**：选了出口节点后，公网流量交给它转发，不再走 Xray 代理；路由规则里的拦截规则和局域网（私有地址）直连规则仍然优先。出口节点离线时会断网并提示，不会悄悄改成直连。
-- **启动方式**：Tailscale 跟着 v2rayNG 核心一起在 `:daemon` 进程里启动。打开了开关时，开机后也会自动启动。
+- **出口节点**：选了出口节点后，注入顺序是先处理 DNS 和 tailnet 分流，再处理拦截规则和被识别为私网的直连规则，最后用出口节点兜底其余 TCP/UDP 流量。私网直连规则通过 `geoip:private`、`geosite:private`、带 `:private` 的规则，或内置私网 CIDR 清单识别。出口节点离线时，原本要走出口节点的流量会中断并提示，不会悄悄改成直连。
+- **启动方式**：在 Tailscale 页面打开开关时，会启动 Tailscale 服务。v2rayNG 核心启动时，如果 Tailscale 开关已打开，也会在 `:daemon` 进程里一起启动。开机启动由 `BootReceiver` 处理，必须打开 v2rayNG 的开机自启，并且 Tailscale 开关已打开，才会启动 Tailscale。
 - **隐私**：编译时去掉了 logtail，不会向 `log.tailscale.com` 上传日志。
 - **不支持的功能**：入站服务（Serve/Funnel）、Tailscale SSH、Taildrop，以及把本机作为出口节点或发布子网路由。这些都在编译时去掉了。
 
@@ -47,7 +47,7 @@
   - 上游发了 `X`，就把本仓库的改动套到 `X` 上，打 tag `X-ts`，构建签名 APK 并发布；
   - 是否为预发布和上游一致；
   - 也可以手动运行：指定版本，或者用 `force` 重新发布已有版本。
-- `.github/workflows/ts-build.yml`：构建带 Tailscale 的 AAR 和 APK，并跑单测。签名需要 `APP_KEYSTORE_*` 这几个 secret。
+- `.github/workflows/ts-build.yml`：构建带 Tailscale 的 AAR 和 APK。签名需要 `APP_KEYSTORE_BASE64`、`APP_KEYSTORE_PASSWORD`、`APP_KEYSTORE_ALIAS`、`APP_KEY_PASSWORD` 这四个 secret；单测只在非 release 构建时运行。
 - 上游自带的 `build.yml`、`test.yml` 在本仓库是停用的。
 
 ## 已知问题
