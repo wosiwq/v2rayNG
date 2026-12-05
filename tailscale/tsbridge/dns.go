@@ -178,7 +178,7 @@ func (b *Bridge) answerDNS(query []byte) []byte {
 	}
 
 	if question.Type == dnsmessage.TypeA || question.Type == dnsmessage.TypeAAAA {
-		return b.fallbackLookupAddress(ctx, srv, lc, req, question)
+		return b.fallbackLookupAddress(ctx, srv, req, question)
 	}
 
 	if err != nil {
@@ -227,12 +227,11 @@ func (b *Bridge) tryMagicDNSShortName(
 func (b *Bridge) fallbackLookupAddress(
 	ctx context.Context,
 	srv *tsnet.Server,
-	lc *local.Client,
 	req dnsmessage.Message,
 	question dnsmessage.Question,
 ) []byte {
 	name := strings.TrimSuffix(question.Name.String(), ".")
-	ips, err := b.lookupIP(ctx, srv, lc, "ip", name)
+	ips, err := srv.LookupIP(ctx, "ip", name)
 	if err == nil {
 		return packAddressAnswer(req, question, ips)
 	}

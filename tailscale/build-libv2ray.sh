@@ -6,20 +6,11 @@
 # Env:
 #   GOMOBILE_TARGET  gomobile -target (default: android = all ABIs)
 #   SKIP_GEO_ASSETS  1 = do not download geoip/geosite into the AAR assets
-#   TS_COMPAT        1104 = build against tailscale/tailscale-1.104.version, for
-#                    tailnets whose peers still run 1.104 (some control servers
-#                    break 1.104 <-> 1.106 handshakes)
 #   ANDROID_NDK_HOME / ANDROID_HOME must point to an installed NDK / SDK.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TS_COMPAT="${TS_COMPAT:-}"
-case "$TS_COMPAT" in
-  "") TS_VERSION_FILE="$ROOT/tailscale/tailscale.version" ;;
-  1104) TS_VERSION_FILE="$ROOT/tailscale/tailscale-1.104.version" ;;
-  *) echo "unsupported TS_COMPAT=$TS_COMPAT" >&2; exit 1 ;;
-esac
-TS_VERSION="$(tr -d '[:space:]' < "$TS_VERSION_FILE")"
+TS_VERSION="$(tr -d '[:space:]' < "$ROOT/tailscale/tailscale.version")"
 OUT="${OUT:-$ROOT/V2rayNG/app/libs/libv2ray.aar}"
 TARGET="${GOMOBILE_TARGET:-android}"
 
@@ -27,11 +18,6 @@ TARGET="${GOMOBILE_TARGET:-android}"
 # preserving SOCKS5, DNS/MagicDNS, exit node usage, subnet route usage, ping,
 # WatchIPNBus, netstack, and NAT traversal.
 TS_TAGS="ts_omit_logtail,ts_omit_ssh,ts_omit_serve,ts_omit_taildrop,ts_omit_drive,ts_omit_webclient,ts_omit_kube,ts_omit_synology,ts_omit_aws,ts_omit_cloud,ts_omit_bird,ts_omit_dbus,ts_omit_sdnotify,ts_omit_systray,ts_omit_desktop_sessions,ts_omit_networkmanager,ts_omit_resolved,ts_omit_iptables,ts_omit_tpm,ts_omit_tap,ts_omit_wakeonlan,ts_omit_webbrowser,ts_omit_qrcodes,ts_omit_completion,ts_omit_completion_scripts,ts_omit_clientupdate,ts_omit_portlist,ts_omit_capture,ts_omit_advertiseexitnode,ts_omit_advertiseroutes,ts_omit_appconnectors,ts_omit_relayserver,ts_omit_acme"
-if [[ "$TS_COMPAT" == "1104" ]]; then
-  # tsnet in 1.104 still needs the serve and acme client code.
-  TS_TAGS="${TS_TAGS/,ts_omit_serve/}"
-  TS_TAGS="${TS_TAGS/,ts_omit_acme/},ts_compat_1104"
-fi
 
 if [[ ! -f "$ROOT/AndroidLibXrayLite/go.mod" ]]; then
   echo "AndroidLibXrayLite submodule is empty; run: git submodule update --init --recursive" >&2
