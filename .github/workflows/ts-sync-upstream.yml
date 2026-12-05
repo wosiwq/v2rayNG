@@ -1,7 +1,7 @@
 name: Sync upstream (Tailscale)
 
-# Merges 2dust/v2rayNG master into this fork's master. The merge is built and
-# unit-tested on a staging branch first; master only moves when that passes.
+# Merges 2dust/v2rayNG master into this fork's master. Code sync only: it does
+# not build. APKs are built when a release runs (ts-release.yml) or by hand.
 #
 # Upstream often edits .github/workflows/*. GITHUB_TOKEN may not push such
 # commits, so set a SYNC_TOKEN secret (fine-grained PAT on this repo with
@@ -22,14 +22,10 @@ concurrency:
 
 env:
   UPSTREAM_URL: https://github.com/2dust/v2rayNG.git
-  STAGING_BRANCH: ts-sync/upstream
 
 jobs:
-  merge:
+  sync:
     runs-on: ubuntu-latest
-    outputs:
-      changed: ${{ steps.merge.outputs.changed }}
-      upstream_sha: ${{ steps.merge.outputs.upstream_sha }}
     steps:
     - name: Checkout master
       uses: actions/checkout@v7
@@ -46,10 +42,8 @@ jobs:
         git remote add upstream "$UPSTREAM_URL"
         git fetch --no-tags upstream master
         upstream_sha=$(git rev-parse upstream/master)
-        echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
 
         if git merge-base --is-ancestor upstream/master HEAD; then
-          echo "changed=false" >> "$GITHUB_OUTPUT"
           echo "Already up to date with upstream ${upstream_sha:0:8}." >> "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
@@ -70,33 +64,5 @@ jobs:
           exit 1
         fi
 
-        git push --force origin "HEAD:refs/heads/$STAGING_BRANCH"
-        echo "changed=true" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: merge
-    if: needs.merge.outputs.changed == 'true'
-    uses: ./.github/workflows/ts-build.yml
-    with:
-      ref: ts-sync/upstream
-    secrets: inherit
-
-  publish:
-    needs: [merge, build]
-    if: needs.merge.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout master
-      uses: actions/checkout@v7
-      with:
-        ref: master
-        fetch-depth: 0
-        token: ${{ secrets.SYNC_TOKEN || github.token }}
-
-    - name: Fast-forward master
-      run: |
-        git fetch origin "$STAGING_BRANCH"
-        git merge --ff-only FETCH_HEAD
         git push origin HEAD:master
-        git push origin --delete "$STAGING_BRANCH"
-        echo "master is now $(git rev-parse --short HEAD) (upstream ${{ needs.merge.outputs.upstream_sha }})" >> "$GITHUB_STEP_SUMMARY"
+        echo "master is now $(git rev-parse --short HEAD) (upstream ${upstream_sha:0:8})" >> "$GITHUB_STEP_SUMMARY"

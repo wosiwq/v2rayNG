@@ -5,14 +5,10 @@ name: Build APK (Tailscale)
 # downloaded, because Xray and tsnet must share one gomobile runtime.
 # Toolchain versions are read from upstream's build.yml so they follow upstream.
 
+# No push trigger: syncing or merging into master does not build. APKs come
+# from releases (ts-release.yml), manual runs, and pull request checks.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - master
-    paths-ignore:
-      - '**.md'
-      - 'fastlane/**'
   pull_request:
     branches:
       - master
