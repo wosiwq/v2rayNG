@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">واز کردن</string>
+    <string name="tailscale_svc_starting">ره وستن…</string>
+    <string name="tailscale_svc_running">منپیز هڌ · %1$s</string>
+    <string name="tailscale_svc_needs_login">وارد نوابیڌیی — سی وارد وابن کیلیک کوݩ</string>
+    <string name="tailscale_svc_needs_machine_auth">منتیظر تاییڌ دسگا</string>
+    <string name="tailscale_svc_exit_unavailable">گره دروون دسرس نی — اینترنت واڌاشته وابی</string>
+    <string name="tailscale_svc_stopping">واڌاشتن…</string>
+    <string name="tailscale_svc_stopped">Tailscale واڌاشته وابی</string>
+    <string name="tailscale_svc_error">ختا Tailscale: %1$s</string>
+    <string name="tailscale_svc_port_in_use">پورت مهلی اؽشغاله</string>
+    <string name="tailscale_svc_not_running">Tailscale ره نی</string>
+</resources>

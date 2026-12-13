@@ -10,6 +10,7 @@ import com.v2ray.ang.root.RootProxyManager.TABLE
 import com.v2ray.ang.root.RootProxyManager.TUN
 import com.v2ray.ang.root.RootProxyManager.buildLanShareSetup
 import com.v2ray.ang.root.RootProxyManager.teardown
+import com.v2ray.ang.tailscale.TailscaleSettings
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.PackageUidResolver
 import com.v2ray.ang.util.Utils
@@ -172,7 +173,7 @@ object RootProxyManager {
             appendLine("ip rule add fwmark $MARK table $TABLE priority $PRIORITY")
             // mark the device's own packets into the tun (Root mode only)
             if (captureDeviceTraffic) {
-                append(buildMangleMarking("iptables", appUid, perAppEnabled, bypassApps, selectedUids, lanShare))
+                append(buildMangleMarking("iptables", appUid, perAppEnabled, bypassApps, selectedUids, lanShare, false))
                 // DNS DNAT: rewrite marked DNS queries (both LAN/private resolvers and public
                 // carrier/ISP resolvers) to a configured remote DNS IP (or public fallback) so
                 // geoip:private / geoip:cn -> direct rules cannot hijack them before dns-out.
@@ -190,7 +191,7 @@ object RootProxyManager {
                     appendLine("ip -6 addr add ${AppConfig.ROOT_TUN_ADDR_V6} dev $TUN 2>/dev/null || true")
                     appendLine("ip -6 route replace default dev $TUN table $TABLE 2>/dev/null || true")
                     appendLine("ip -6 rule add fwmark $MARK table $TABLE priority $PRIORITY 2>/dev/null || true")
-                    append(buildMangleMarking("ip6tables", appUid, perAppEnabled, bypassApps, selectedUids, lanShare))
+                    append(buildMangleMarking("ip6tables", appUid, perAppEnabled, bypassApps, selectedUids, lanShare, TailscaleSettings.isEnabled()))
                     append(buildDnsDnat("ip6tables"))
                 } else {
                     // v6 disabled: blackhole native v6 egress for the captured apps so they
@@ -278,6 +279,7 @@ object RootProxyManager {
         bypassApps: Boolean,
         selectedUids: List<String>,
         lanShare: Boolean,
+        tailscaleEnabled: Boolean = false,
     ): String {
         val allowMode = perAppEnabled && !bypassApps
         val bypassSelected = perAppEnabled && bypassApps && selectedUids.isNotEmpty()
@@ -306,6 +308,9 @@ object RootProxyManager {
             appendLine("$cmd -t mangle -A $CHAIN -p udp --dport 53 -j MARK --set-xmark $MARK")
             appendLine("$cmd -t mangle -A $CHAIN -p tcp --dport 53 -j MARK --set-xmark $MARK")
             // keep LAN / private destinations direct (per-family CIDR list)
+            if (cmd == "ip6tables" && tailscaleEnabled) {
+                appendLine("$cmd -t mangle -A $CHAIN -d ${TailscaleSettings.ROUTE_V6}/${TailscaleSettings.ROUTE_V6_PREFIX} -j MARK --set-xmark $MARK")
+            }
             val cidrs = if (cmd == "ip6tables") bypassCidrsV6 else bypassCidrs
             cidrs.forEach { appendLine("$cmd -t mangle -A $CHAIN -d $it -j RETURN") }
             if (allowMode) {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">Open</string>
+    <string name="tailscale_svc_starting">Starting…</string>
+    <string name="tailscale_svc_running">Connected · %1$s</string>
+    <string name="tailscale_svc_needs_login">Not signed in — tap to sign in</string>
+    <string name="tailscale_svc_needs_machine_auth">Waiting for machine approval</string>
+    <string name="tailscale_svc_exit_unavailable">Exit node unavailable — internet paused</string>
+    <string name="tailscale_svc_stopping">Stopping…</string>
+    <string name="tailscale_svc_stopped">Tailscale stopped</string>
+    <string name="tailscale_svc_error">Tailscale error: %1$s</string>
+    <string name="tailscale_svc_port_in_use">Local port is already in use</string>
+    <string name="tailscale_svc_not_running">Tailscale is not running</string>
+</resources>

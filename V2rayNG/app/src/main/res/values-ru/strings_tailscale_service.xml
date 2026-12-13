@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_svc_channel_name">Tailscale</string>
+    <string name="tailscale_svc_title">Tailscale</string>
+    <string name="tailscale_svc_open">Открыть</string>
+    <string name="tailscale_svc_starting">Запуск…</string>
+    <string name="tailscale_svc_running">Подключено · %1$s</string>
+    <string name="tailscale_svc_needs_login">Вход не выполнен — нажмите, чтобы войти</string>
+    <string name="tailscale_svc_needs_machine_auth">Ожидание одобрения устройства</string>
+    <string name="tailscale_svc_exit_unavailable">Выходной узел недоступен — интернет приостановлен</string>
+    <string name="tailscale_svc_stopping">Остановка…</string>
+    <string name="tailscale_svc_stopped">Tailscale остановлен</string>
+    <string name="tailscale_svc_error">Ошибка Tailscale: %1$s</string>
+    <string name="tailscale_svc_port_in_use">Локальный порт уже занят</string>
+    <string name="tailscale_svc_not_running">Tailscale не запущен</string>
+</resources>
