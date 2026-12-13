@@ -48,7 +48,8 @@ jobs:
       id: versions
       run: |
         f=.github/workflows/build.yml
-        ndk=$(grep -oE 'ndk;[0-9.]+' "$f" | head -1 | cut -d';' -f2)
+        ndk=$(grep -oE "NDK_VERSION: '[0-9.]+'" "$f" | head -1 | grep -oE '[0-9.]+')
+        [ -n "$ndk" ] || ndk=$(grep -oE 'ndk;[0-9.]+' "$f" | head -1 | cut -d';' -f2)
         packages=$(grep -oE "packages: '[^']+'" "$f" | head -1 | sed -E "s/packages: '(.*)'/\1/")
         cmdline=$(grep -oE "cmdline-tools-version: '[0-9]+'" "$f" | head -1 | grep -oE '[0-9]+')
         java=$(grep -oE "java-version: '[0-9]+'" "$f" | head -1 | grep -oE '[0-9]+')
@@ -78,10 +79,8 @@ jobs:
         echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=0 --install "ndk;$NDK"
         echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> $GITHUB_ENV
-        # Same pin as upstream build.yml so AGP strips with the installed NDK.
-        sed -i "10i\\
-        \\
-            ndkVersion = \"$NDK\"" ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
+        # build.gradle.kts reads ndkVersion from the NDK_VERSION Gradle property.
+        echo "ORG_GRADLE_PROJECT_NDK_VERSION=$NDK" >> $GITHUB_ENV
 
     - name: Restore cached libhevtun
       id: cache-libhevtun-restore
