@@ -12,12 +12,9 @@ listed path, including when the agent starts at the repository root:
   `core/LauncherManager.kt`, `root/`, `contracts/ServiceControl.kt`,
   `contracts/Tun2SocksControl.kt`, `handler/NotificationManager.kt`,
   `helper/MessageHelper.kt`, and `helper/NotificationHelper.kt`.
-- Read `V2rayNG/app/src/main/java/com/v2ray/ang/ui/AGENTS.md` for
-  `V2rayNG/app/src/main/java/com/v2ray/ang/ui/` and
-  `V2rayNG/app/src/test/java/com/v2ray/ang/ui/`.
 
-Follow both guides in scoped paths. A scoped rule overrides a root rule only when they require
-incompatible actions; every other root rule remains active.
+Follow this guide and the service guide for the paths listed above. A service rule overrides
+a root rule only when they require incompatible actions. All other root rules remain active.
 
 ## Requirement language
 
